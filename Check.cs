@@ -1,0 +1,204 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Collections.Generic;
+using System.Windows.Threading;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
+
+class Check
+{
+    static void Expect(bool ok, string what)
+    {
+        if (!ok)
+            throw new Exception(what);
+        Console.WriteLine("PASS " + what);
+    }
+    [STAThread]
+    public static void Main()
+    {
+        var now = new DateTime(2026, 4, 15, 9, 0, 0);
+        var item = new Entry { Daily = true, Title = "晨读", Minute = 540, Start = Entry.Day(now) };
+        Expect(item.Due(now.AddMinutes(59)) == null, "no early reminder");
+        Expect(item.Due(now.AddHours(1)) == now.AddHours(1), "first hour");
+        item.Last = Entry.Key(now.AddHours(1));
+        Expect(item.Due(now.AddMinutes(119)) == null, "no duplicates after restart");
+        Expect(item.Due(now.AddHours(2)) == now.AddHours(2), "hourly");
+        Expect(item.Due(now.AddMinutes(248)) == now.AddHours(4), "resume once");
+        item.Toggle(now);
+        Expect(!item.Due(now.AddHours(2)).HasValue, "stop after completion");
+        Expect(item.Due(now.AddDays(1).AddHours(1)).HasValue, "new day");
+        var late = new Entry { Title = "晚间复盘", Start = Entry.Day(now), Daily = true, Minute = 1410 };
+        var midnight = now.Date.AddDays(1).AddMinutes(30);
+        Expect(late.Due(midnight) == midnight, "23:30 task can notify at 00:30");
+        late.Toggle(midnight);
+        Expect(late.Finished(midnight) && !late.Finished(midnight.Date.AddMinutes(1410)),
+               "roll over at next daily start");
+        Expect(late.Due(midnight.AddDays(1)) == midnight.AddDays(1), "next evening");
+        var future = new Entry { Start = Entry.Day(now.AddDays(1)), Minute = 100 };
+        Expect(!future.Today(now) && future.Due(now) == null, "future task");
+        item.Daily = false;
+        Expect(!item.Due(now.AddDays(2)).HasValue, "completed non-recurring stays completed");
+        item.Toggle(now);
+        Expect(item.Due(now.AddDays(1)).HasValue, "undo");
+        item.Remind = false;
+        Expect(!item.Due(now.AddDays(1)).HasValue, "disabled");
+        var book = new Notebook();
+        book.Items.Add(item);
+        book.ProtectedToken = Notebook.Protect("fake-test-value");
+        Directory.CreateDirectory("work");
+        string path = Path.GetFullPath("work/test.json");
+        book.Save(path);
+        book.Save(path);
+        Expect(!File.ReadAllText(path).Contains("fake-test-value") &&
+                   Notebook.Load(path).ReadToken() == "fake-test-value",
+               "DPAPI");
+        Expect(Notebook.Load(path).Items.Single().Title == item.Title, "local storage");
+        Expect(!WeChat.Message(book.Items, true, now).Contains(item.Title), "private mode");
+        Expect(WeChat.Result("{\"code\":200}").StartsWith("已受理") &&
+                   !WeChat.Result("{\"code\":905}").StartsWith("已受理"),
+               "PushPlus response");
+        var app = new Application();
+        global::Main.VisualTest(path);
+        app.Shutdown();
+    }
+}
+partial class Main
+{
+    static byte[] Render(FrameworkElement v, int w, int h)
+    {
+        v.Measure(new Size(w, h));
+        v.Arrange(new Rect(0, 0, w, h));
+        v.UpdateLayout();
+        int ratio = w == 128 ? 1 : 2;
+        var target = new RenderTargetBitmap(w * ratio, h * ratio, 96 * ratio, 96 * ratio, PixelFormats.Pbgra32);
+        target.Render(v);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(target));
+        using (var ms = new MemoryStream())
+        {
+            encoder.Save(ms);
+            return ms.ToArray();
+        }
+    }
+    void Shot(string name, int w = 960, int h = 704)
+    {
+        File.WriteAllBytes("work/" + name + ".png", Render(root, w, h));
+    }
+    public static void VisualTest(string path)
+    {
+        Styles();
+        var icon = new Image { Source = Logo() };
+        var png = Render(icon, 128, 128);
+        using (var f = new BinaryWriter(File.Create("work/app.ico")))
+        {
+            f.Write(new byte[] { 0, 0, 1, 0, 1, 0, 128, 128, 0, 0, 1, 0, 32, 0 });
+            f.Write(png.Length);
+            f.Write(22);
+            f.Write(png);
+        }
+        var book = new Notebook();
+        var w = new Main(book, path);
+        w.Width = 960;
+        w.Height = 704;
+        w.ShowActivated = false;
+        w.ShowInTaskbar = false;
+        w.Left = -5000;
+        w.Top = -5000;
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        w.Show();
+        w.UpdateLayout();
+        w.Shot("empty");
+        var d = new DateTime(2026, 4, 15, 9, 25, 0);
+        Action<string, int, bool, string> add = (name, hour, daily, note) => book.Items.Add(
+            new Entry { Title = name, Daily = daily, Start = Entry.Day(d), Minute = hour, Note = note });
+        add("整理项目周报", 9 * 60, true, "核对上周数据，补充本周计划");
+        add("取快递", 12 * 60 + 30, false, "");
+        add("下班后慢跑 3 公里", 18 * 60, true, "");
+        add("给绿萝浇水", 8 * 60, false, "");
+        book.Items.Last().Toggle(d);
+        w.selected = d.Date;
+        w.Draw(d);
+        w.Shot("preview");
+        w.Edit(book.Items.First());
+        w.Shot("edit");
+        w.ResetEditor();
+        w.Settings();
+        w.Shot("wechat");
+        w.Dismiss();
+        w.Width = 800;
+        w.Height = 560;
+        w.Shot("small", 800, 560);
+        w.Edit(null);
+        w.Shot("small-edit", 800, 560);
+        w.Dismiss();
+        w.selected = DateTime.Today;
+        w.Go(0);
+        w.draft.Text = "回车新增";
+        var source = PresentationSource.FromVisual(w.draft);
+        w.draft.RaiseEvent(new System.Windows.Input.KeyEventArgs(
+            System.Windows.Input.Keyboard.PrimaryDevice, source, 0,
+            System.Windows.Input.Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+        if (book.Items.Last().Title != "回车新增" || w.draft.Text != "")
+            throw new Exception("inline add");
+        w.Toggle(book.Items.Last());
+        if (!Notebook.Load(path).Items.Last().Finished(DateTime.Now))
+            throw new Exception("complete");
+        Console.WriteLine("PASS inline editor and saved completion");
+        w.Go(1);
+        w.draft.Text = "每日练习";
+        w.draft.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w.draft), 0,
+                                            Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+        var task = book.Items.Last();
+        if (task.Title != "每日练习" || !task.Daily)
+            throw new Exception("daily tab");
+        w.Edit(task);
+        w.draft.Text = "每日练习 15 分钟";
+        w.draft.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w.draft), 0,
+                                            Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+        if (book.Items.Last().Title != "每日练习 15 分钟")
+            throw new Exception("edit");
+        Console.WriteLine("PASS daily task and edit");
+        w.Flip(1);
+        if (w.selected != DateTime.Today.AddDays(1))
+            throw new Exception("ruler");
+        w.Flip(0);
+        if (w.selected != DateTime.Today)
+            throw new Exception("back to today");
+        Console.WriteLine("PASS date ruler");
+        book.Items.Clear();
+        var example = new Entry { Title = "测试时钟", Minute = 9 * 60, Start = Entry.Day(d), Daily = true };
+        book.Items.Add(example);
+        w.Tick(d);
+        if (example.Last != "")
+            throw new Exception("early scheduler");
+        w.Tick(d.AddHours(1));
+        var restored = Notebook.Load(path).Items.Single();
+        if (restored.Last != Entry.Key(d.Date.AddHours(10)) || restored.Due(d.AddHours(1)) != null)
+            throw new Exception("scheduler restart");
+        w.Tick(d.AddHours(2));
+        if (example.Last != Entry.Key(d.Date.AddHours(11)))
+            throw new Exception("second scheduler");
+        example.Toggle(d.AddHours(2));
+        w.Tick(d.AddHours(3));
+        if (example.Last != Entry.Key(d.Date.AddHours(11)))
+            throw new Exception("stop");
+        Console.WriteLine("PASS persisted reminder schedule, second hour and stop");
+        w.InitTray();
+        w.Close();
+        if (w.IsVisible)
+            throw new Exception("Tray");
+        w.Restore();
+        if (!w.IsVisible)
+            throw new Exception("Restore");
+        w.tray.Dispose();
+        w.exit = true;
+        w.Close();
+        Console.WriteLine("PASS tray and restore");
+    }
+}

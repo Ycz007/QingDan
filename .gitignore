@@ -1,0 +1,11 @@
+*.exe
+*.pdb
+*.tmp
+*.bak
+*.user
+*.json
+.env*
+.vs/
+bin/
+obj/
+work/
