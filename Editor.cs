@@ -179,6 +179,22 @@ partial class Main
                              DisplayDateStart = new DateTime(1900, 1, 1),
                              DisplayDateEnd = new DateTime(9998, 12, 31),
                              FirstDayOfWeek = DayOfWeek.Monday };
+        var calendar = new Style(typeof(System.Windows.Controls.Calendar),
+                                 (Style)Application.Current.FindResource("TaskCalendar"));
+        calendar.Resources["DayAccent"] = C(Accent);
+        calendar.Resources["DayTint"] = C(ActiveFill);
+        calendar.Setters.Add(new EventSetter(Button.ClickEvent, new RoutedEventHandler(delegate(object sender, RoutedEventArgs e)
+        {
+            var button = e.OriginalSource as Button;
+            if (button == null || button.Name != "TodayButton")
+                return;
+            picker.SelectedDate = DateTime.Today;
+            picker.DisplayDate = DateTime.Today;
+            picker.IsDropDownOpen = false;
+            picker.Focus();
+            e.Handled = true;
+        })));
+        picker.CalendarStyle = calendar;
         draftDay = picker;
         var time = new TextBox { Text = (fresh ? now : t.Begins(now)).ToString("HH:mm"),
                                  Height = 34,

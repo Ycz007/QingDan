@@ -167,6 +167,70 @@ partial class Main
             throw new Exception("Placeholder not restored");
         Console.WriteLine("PASS " + AutomationProperties.GetName(field) + " placeholder, caret gap " + gap);
     }
+    void CheckPopup()
+    {
+        UpdateLayout();
+        var picker = draftDay;
+        var selectedDay = DateTime.Today.AddDays(DateTime.Today.Day > 7 ? -5 : 5);
+        picker.SelectedDate = selectedDay;
+        picker.DisplayDate = selectedDay;
+        picker.IsDropDownOpen = true;
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        var popup = (Popup)picker.Template.FindName("PART_Popup", picker);
+        var cal = (Calendar)popup.Child;
+        cal.UpdateLayout();
+        var corner = cal.PointToScreen(new Point());
+        var end = cal.PointToScreen(new Point(cal.ActualWidth, cal.ActualHeight));
+        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)corner.X, (int)corner.Y));
+        if (!popup.IsOpen || corner.X < screen.Bounds.Left || corner.Y < screen.Bounds.Top ||
+            end.X > screen.Bounds.Right + 1 || end.Y > screen.Bounds.Bottom + 1)
+            throw new Exception("Date popup exceeds screen bounds: " + corner + " to " + end);
+        Action<string> shot = name =>
+        {
+            cal.UpdateLayout();
+            File.WriteAllBytes("work/" + name + ".png", Render(cal, (int)cal.ActualWidth, (int)cal.ActualHeight));
+        };
+        Action<string> click = name =>
+        {
+            Nodes<Button>(cal).Single(b => b.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            cal.UpdateLayout();
+        };
+        shot("datepicker");
+        var days = Nodes<CalendarDayButton>(cal).ToArray();
+        if (days.Length != 42 || days.Any(b => b.ActualWidth < 35 || b.ActualHeight < 32) ||
+            (DateTime)days.Single(b => b.IsSelected).DataContext != selectedDay)
+            throw new Exception("Date picker day size or selection");
+        click("PART_NextButton");
+        if (cal.DisplayDate.Month != selectedDay.AddMonths(1).Month || picker.SelectedDate != selectedDay)
+            throw new Exception("Month navigation changed the task");
+        click("PART_PreviousButton");
+        click("PART_HeaderButton");
+        shot("monthpicker");
+        if (days.Any(b => b.IsVisible) || Nodes<CalendarButton>(cal).Count(b => b.IsVisible) != 12)
+            throw new Exception("Month chooser not visible");
+        click("PART_HeaderButton");
+        shot("yearpicker");
+        if (cal.DisplayMode != CalendarMode.Decade || days.Any(b => b.IsVisible))
+            throw new Exception("Date picker decade view");
+        click("TodayButton");
+        if (picker.IsDropDownOpen || picker.SelectedDate != DateTime.Today)
+            throw new Exception("Today shortcut");
+        picker.IsDropDownOpen = true;
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        var day = days.Single(b => (DateTime)b.DataContext == selectedDay);
+        if (!day.IsVisible)
+            throw new Exception("Day view not restored");
+        day.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (picker.SelectedDate != selectedDay)
+            throw new Exception("Day click did not change selection");
+        picker.IsDropDownOpen = true;
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        cal.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(cal), 0, Key.Escape)
+                       { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        if (picker.IsDropDownOpen || draftDay != picker || !HasOpenEditor())
+            throw new Exception("Escape should only dismiss the popup");
+        Console.WriteLine("PASS calendar screen fit, selection, month/year navigation, today and Escape");
+    }
     public static void VisualTest(string path)
     {
         Styles();
@@ -213,6 +277,7 @@ partial class Main
         w.Shot("edit");
         w.Edit(book.Items[1], true, d);
         w.Shot("interval");
+        w.CheckPopup();
         w.ResetEditor();
         w.Settings();
         w.Shot("wechat");

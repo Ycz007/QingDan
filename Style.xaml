@@ -69,6 +69,148 @@
   </ControlTemplate>
  </Setter.Value></Setter>
 </Style>
+<Style x:Key="TaskDay" TargetType="CalendarDayButton">
+ <Setter Property="Cursor" Value="Hand"/>
+ <Setter Property="FontSize" Value="15"/>
+ <Setter Property="Foreground" Value="#302A2A"/>
+ <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+ <Setter Property="Template"><Setter.Value>
+  <ControlTemplate TargetType="CalendarDayButton">
+   <Grid Background="Transparent">
+    <Border x:Name="disc" Width="34" Height="34" CornerRadius="17" BorderThickness="1">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <Ellipse x:Name="today" Fill="{DynamicResource DayAccent}" Width="4" Height="4" VerticalAlignment="Bottom" Margin="0,0,0,4" Visibility="Collapsed"/>
+   </Grid>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsInactive" Value="True"><Setter Property="Foreground" Value="#A59F9B"/></Trigger>
+    <Trigger Property="IsToday" Value="True">
+     <Setter TargetName="today" Property="Visibility" Value="Visible"/>
+     <Setter Property="Foreground" Value="{DynamicResource DayAccent}"/>
+     <Setter Property="FontWeight" Value="Bold"/>
+    </Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="disc" Property="Background" Value="{DynamicResource DayTint}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="disc" Property="BorderBrush" Value="{DynamicResource DayAccent}"/></Trigger>
+    <Trigger Property="IsSelected" Value="True">
+     <Setter TargetName="disc" Property="Background" Value="{DynamicResource DayAccent}"/>
+     <Setter TargetName="disc" Property="BorderBrush" Value="{x:Null}"/>
+     <Setter TargetName="today" Property="Fill" Value="White"/>
+     <Setter Property="Foreground" Value="White"/>
+     <Setter Property="FontWeight" Value="Bold"/>
+    </Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".35"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate>
+ </Setter.Value></Setter>
+</Style>
+<Style x:Key="TaskMonth" TargetType="CalendarButton">
+ <Setter Property="Cursor" Value="Hand"/>
+ <Setter Property="Foreground" Value="#302A2A"/>
+ <Setter Property="FontSize" Value="15"/>
+ <Setter Property="Template"><Setter.Value>
+  <ControlTemplate TargetType="CalendarButton">
+   <Border Background="Transparent">
+    <Border x:Name="cell" Margin="4,14" CornerRadius="12" BorderThickness="1">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsInactive" Value="True"><Setter Property="Foreground" Value="#A59F9B"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cell" Property="Background" Value="{DynamicResource DayTint}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="cell" Property="BorderBrush" Value="{DynamicResource DayAccent}"/></Trigger>
+    <Trigger Property="HasSelectedDays" Value="True">
+     <Setter TargetName="cell" Property="Background" Value="{DynamicResource DayAccent}"/>
+     <Setter TargetName="cell" Property="BorderBrush" Value="{x:Null}"/>
+     <Setter Property="Foreground" Value="White"/>
+    </Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".35"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate>
+ </Setter.Value></Setter>
+</Style>
+<Style x:Key="TaskCalendarItem" TargetType="CalendarItem">
+ <Setter Property="Template"><Setter.Value>
+  <ControlTemplate TargetType="CalendarItem">
+   <ControlTemplate.Resources>
+    <DataTemplate x:Key="{x:Static CalendarItem.DayTitleTemplateResourceKey}">
+     <TextBlock Text="{Binding}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" Foreground="#817972"/>
+    </DataTemplate>
+   </ControlTemplate.Resources>
+   <Grid x:Name="PART_Root" Width="280">
+    <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid>
+     <Button x:Name="PART_HeaderButton" FontWeight="Bold" FontSize="17" Height="34" HorizontalAlignment="Left" Padding="8,0" ToolTip="切换月份和年份">
+      <Button.ContentTemplate><DataTemplate>
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+        <Path x:Name="arrow" Margin="9,2,0,0" VerticalAlignment="Center" Stroke="#827970" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M0,0 L4,4 8,0"/>
+       </StackPanel>
+       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=Button}}" Value="False">
+         <Setter TargetName="arrow" Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+       </DataTemplate.Triggers>
+      </DataTemplate></Button.ContentTemplate>
+     </Button>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="TodayButton" Width="50" Height="28" FontSize="13" Foreground="{DynamicResource DayAccent}" Background="{DynamicResource DayTint}" Content="今天" Margin="0,0,6,0"/>
+      <Button x:Name="PART_PreviousButton" Width="34" Height="34" AutomationProperties.Name="上一页">
+       <Path Stroke="#4B4440" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M6,0 L1,5 6,10"/>
+      </Button>
+      <Button x:Name="PART_NextButton" Width="34" Height="34" AutomationProperties.Name="下一页">
+       <Path Stroke="#4B4440" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,0 L6,5 1,10"/>
+      </Button>
+     </StackPanel>
+    </Grid>
+       <Grid x:Name="PART_MonthView" Grid.Row="1" Height="252">
+        <Grid.RowDefinitions>
+         <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+       </Grid>
+       <Grid x:Name="PART_YearView" Grid.Row="1" Height="204">
+        <Grid.RowDefinitions>
+         <RowDefinition/><RowDefinition/><RowDefinition/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+       </Grid>
+   </Grid>
+   <ControlTemplate.Triggers>
+    <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType=Calendar}}" Value="Month">
+     <Setter TargetName="PART_YearView" Property="Visibility" Value="Collapsed"/>
+    </DataTrigger>
+    <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType=Calendar}}" Value="Year">
+     <Setter TargetName="PART_MonthView" Property="Visibility" Value="Collapsed"/>
+    </DataTrigger>
+    <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType=Calendar}}" Value="Decade">
+     <Setter TargetName="PART_MonthView" Property="Visibility" Value="Collapsed"/>
+    </DataTrigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate>
+ </Setter.Value></Setter>
+</Style>
+<Style x:Key="TaskCalendar" TargetType="Calendar">
+ <Setter Property="CalendarDayButtonStyle" Value="{StaticResource TaskDay}"/>
+ <Setter Property="CalendarButtonStyle" Value="{StaticResource TaskMonth}"/>
+ <Setter Property="CalendarItemStyle" Value="{StaticResource TaskCalendarItem}"/>
+ <Setter Property="FontFamily" Value="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"/>
+ <Setter Property="Template"><Setter.Value>
+  <ControlTemplate TargetType="Calendar">
+   <Grid x:Name="PART_Root" Margin="14,8,14,16" UseLayoutRounding="True">
+    <Border Background="White" CornerRadius="19">
+     <Border.Effect><DropShadowEffect Color="#463025" BlurRadius="16" ShadowDepth="4" Direction="270" Opacity=".17"/></Border.Effect>
+    </Border>
+    <Border CornerRadius="19" BorderThickness="1" BorderBrush="#EAE5E1" Background="White" Padding="12,9,12,12">
+     <CalendarItem x:Name="PART_CalendarItem" Style="{TemplateBinding CalendarItemStyle}"/>
+    </Border>
+   </Grid>
+  </ControlTemplate>
+ </Setter.Value></Setter>
+</Style>
 <Style TargetType="DatePicker">
  <Setter Property="Template"><Setter.Value>
   <ControlTemplate TargetType="DatePicker">
@@ -80,7 +222,7 @@
      <Button x:Name="PART_Button" HorizontalAlignment="Right" Width="36" ToolTip="选择日期">
       <Path Stroke="#716C70" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M2,4 H17 V18 H2 Z M2,8 H17 M6,2 V6 M13,2 V6"/>
      </Button>
-     <Popup x:Name="PART_Popup" StaysOpen="False" Placement="Bottom" AllowsTransparency="True"/>
+     <Popup x:Name="PART_Popup" StaysOpen="False" Placement="Bottom" HorizontalOffset="-14" AllowsTransparency="True"/>
     </Grid>
    </Border>
   </ControlTemplate>

@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.2.1.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.2.1.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.2.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.2.2.0")]
 
 partial class Main : Window
 {
@@ -133,7 +133,9 @@ partial class Main : Window
         {
             if (e.Key == Key.Escape)
             {
-                if (modal != null)
+                if (draftDay != null && draftDay.IsDropDownOpen)
+                    draftDay.IsDropDownOpen = false;
+                else if (modal != null)
                     Dismiss();
                 else
                     FoldEditor();
