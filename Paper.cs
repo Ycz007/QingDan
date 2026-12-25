@@ -131,7 +131,7 @@ partial class Main
         pointer.Height = 81;
         Canvas.SetLeft(pointer, 185.5);
         Canvas.SetTop(pointer, 328);
-        var face = At(deck, new Grid { Width = 210, Height = 306, Cursor = Cursors.Hand });
+        var face = At(deck, new Grid { Width = 210, Height = 306 });
         Canvas.SetLeft(face, 82);
         Canvas.SetTop(face, 22);
         At(face, Ticket("#FFFCF9", "#FBF7F4"));
@@ -169,15 +169,6 @@ partial class Main
             Flip(e.Delta > 0 ? -1 : 1);
             e.Handled = true;
         };
-        face.MouseLeftButtonUp += delegate
-        {
-            if (modal != null)
-                Dismiss();
-            if (spot == null)
-                BeginAdd();
-            else
-                Edit(spot);
-        };
         var setup = At(rail, new Grid(), 27, 0, 27, 24);
         setup.VerticalAlignment = VerticalAlignment.Bottom;
         var phone = Stack(true);
@@ -214,12 +205,25 @@ partial class Main
         var stack = At(ticketFace, Stack());
         stack.VerticalAlignment = VerticalAlignment.Top;
         if (spot == null)
-            Center(At(stack, I(list.Count > 0 ? "done" : "add", blue, 55), 0, 36, 0, 17));
+            Center(At(stack, Btn(I(list.Count > 0 ? "done" : "add", blue, 55), delegate {
+                          Dismiss();
+                          BeginAdd();
+                      }, "Transparent", 55, 55, "新建任务"), 0, 36, 0, 17));
         else
             Center(At(stack, ClockArt(), 0, 24, 0, 12));
-        var title =
-            At(stack, Txt(spot == null ? (list.Count > 0 ? "全部完成" : "还没有任务") : spot.Title, 19, ink, true),
-               14, 8, 14, 0);
+        var title = Txt(spot == null ? (list.Count > 0 ? "全部完成" : "还没有任务") : spot.Title, 19, ink, true);
+        Action openTicket = delegate
+        {
+            Dismiss();
+            if (spot == null)
+                BeginAdd();
+            else
+                Edit(spot);
+        };
+        Center(At(
+            stack,
+            Btn(title, openTicket, "Transparent", double.NaN, double.NaN, spot == null ? "新建任务" : "编辑任务"),
+            14, 8, 14, 0));
         title.TextAlignment = TextAlignment.Center;
         title.ToolTip = title.Text;
         string detail = spot == null
@@ -229,7 +233,12 @@ partial class Main
         var foot = At(ticketFace, Stack(), 0, 201);
         bool ring = spot != null && spot.Remind && gap >= 0;
         var num = ring ? spot.Next(focus).ToString("HH:mm") : list.Count(t => IsDone(t, now)) + " / " + list.Count;
-        Center(At(foot, Number(num, 39), 0, 2));
+        if (ring)
+            Center(At(foot,
+                      Btn(Number(num, 39), openTicket, "Transparent", double.NaN, double.NaN, "修改提醒间隔"), 0,
+                      2));
+        else
+            Center(At(foot, Number(num, 39), 0, 2));
         Center(At(foot,
                   Txt(ring             ? (spot.Next(focus).Date > focus.Date ? "次日提醒" : "下次提醒")
                       : list.Count > 0 ? "已完成"

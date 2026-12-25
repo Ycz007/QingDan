@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.2.0.0")]
 
 partial class Main : Window
 {
@@ -125,7 +125,8 @@ partial class Main : Window
             if (!exit && tray != null)
             {
                 e.Cancel = true;
-                Hide();
+                if (KeepDraft())
+                    Hide();
             }
         };
         PreviewKeyDown += delegate(object s, KeyEventArgs e)
@@ -135,7 +136,7 @@ partial class Main : Window
                 if (modal != null)
                     Dismiss();
                 else
-                    ResetEditor();
+                    FoldEditor();
                 e.Handled = true;
             }
             else if (e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control && modal == null)
@@ -143,6 +144,11 @@ partial class Main : Window
                 BeginAdd();
                 e.Handled = true;
             }
+        };
+        root.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (e.GetPosition(root).Y >= 34 && HandleBlank(e.OriginalSource as DependencyObject))
+                e.Handled = true;
         };
         At(root, layout);
         layout.ColumnDefinitions.Add(
@@ -220,6 +226,8 @@ partial class Main : Window
             BeginAdd();
         });
         m.Items.Add("退出晴单并停止提醒", null, delegate {
+            if (!KeepDraft())
+                return;
             exit = true;
             Close();
         });
@@ -236,6 +244,8 @@ partial class Main : Window
     }
     void Go(int p)
     {
+        if (!KeepDraft())
+            return;
         Dismiss();
         page = p;
         scroll.ScrollToTop();
@@ -333,75 +343,94 @@ partial class Main : Window
         bool past = (page == 0 || page == 2) && selected != now.Date;
         var refTime = past ? selected.AddMinutes(t.Minute) : now;
         bool done = history != null || (past ? IsDone(t, now) : t.Finished(now));
-        var g = At(rows, new Grid { Height = 76 }, 9, 2, 19, 10);
-        var bg = At(g, Box(white, 18));
-        Shadow(bg, 4, 11, .045);
-        string tint = done ? "#E7F1E9" : t.Daily ? "#FCEAE0" : "#E8EEFA";
+        var g = At(rows, new Grid { Height = 74 }, 9, 2, 19, 9);
+        var bg = At(g, Box(white, 15));
+        Shadow(bg, 3, 11, .038);
+        string tint = done ? "#F0F7F2" : t.Daily ? "#FCF1EA" : "#EFF4FD";
         if (!done && page == 1)
             tint = SlotTints[Slot(t)];
         if (!done && page == 2)
-            tint = t.Daily ? "#E6EEF9" : "#F9EDE4";
+            tint = t.Daily ? "#E9F1FC" : "#FCF2EA";
         if (page == 3)
-            tint = "#EEEDFF";
+            tint = "#F1EFFF";
+        bool pending = t.Remind && !done && !(past && selected < now.Date);
         var stub = At(g, Box(tint));
         Right(stub);
-        stub.CornerRadius = new CornerRadius(0, 18, 18, 0);
-        stub.Height = 76;
-        stub.Width = 110;
-        var seam = At(g, new Canvas { Width = 8, Height = 76 }, 0, 0, 106);
+        stub.CornerRadius = new CornerRadius(0, 15, 15, 0);
+        stub.Height = 74;
+        stub.Width = 112;
+        var seam = At(g,
+                      new System.Windows.Shapes.Line { X1 = 0, X2 = 0, Y1 = 0, Y2 = 52, Stroke = C("#27000000"),
+                                                       StrokeDashArray = new DoubleCollection { 3, 4 },
+                                                       StrokeThickness = 1 },
+                      0, 0, 111, 0);
         Right(seam);
-        for (int j = 0; j < 10; j++)
-        {
-            var tooth = At(seam, Box(white, 0));
-            tooth.Width = tooth.Height = 5.4;
-            tooth.RenderTransform = new RotateTransform(45, 2.7, 2.7);
-            Canvas.SetTop(tooth, .95 + 7.6 * j);
-            Canvas.SetLeft(tooth, 1.3);
-        }
-        var circle = Box(done ? "#568968" : white, 12);
-        circle.Width = circle.Height = 23;
-        if (done)
-            circle.Child = I("check", white, 16);
-        else
-        {
-            circle.BorderBrush = C("#BFB9B4");
-            circle.BorderThickness = new Thickness(1.65);
-        }
-        var check = At(g, Btn(circle, () => Toggle(t), "Transparent", 48, 48, done ? "撤销完成" : "标为完成"), 6);
+        // Pending tasks have a quiet checkmark. Only a completed one gets a filled green stamp.
+        var mark = Box(done ? "#378363" : "#F4F3F1", 9);
+        mark.Width = mark.Height = 29;
+        mark.Child = I("check", done ? white : "#918D88", 20);
+        var check = At(g, Btn(mark, () => Toggle(t), "Transparent", 44, 44, done ? "撤销完成" : "标为完成"), 8);
         check.HorizontalAlignment = HorizontalAlignment.Left;
         check.IsEnabled =
             !past && t.Since() <= now.Date && (history == null || !t.Daily || history == t.Cycle(now));
-        var p = Stack();
-        var title = At(p, Txt(t.Title, 16, done ? muted : ink, true));
-        title.ToolTip = t.Title;
+        if (!done)
+        {
+            check.MouseEnter += delegate
+            {
+                mark.Background = C("#E2F3E9");
+                mark.Child = I("check", "#24744F", 21);
+            };
+            check.MouseLeave += delegate
+            {
+                mark.Background = C("#F4F3F1");
+                mark.Child = I("check", "#918D88", 20);
+            };
+        }
+        var p = At(g, Stack(), 58, 0, 124, 0);
+        p.VerticalAlignment = VerticalAlignment.Center;
+        var title = Txt(t.Title, 16, done ? muted : ink, true);
+        title.ToolTip = String.IsNullOrWhiteSpace(t.Note) ? t.Title : t.Title + "\n" + t.Note;
         if (done)
             title.TextDecorations = TextDecorations.Strikethrough;
-        var detail = At(p, new Grid(), 0, 6);
+        var line = At(p, new DockPanel { LastChildFill = true });
+        if (t.Pending != null)
+        {
+            var badge = At(
+                line, Btn(Txt("草稿", 11.5, Accent, true), () => Edit(t), ActiveFill, 44, 21, "继续编辑草稿"), 7);
+            DockPanel.SetDock(badge, Dock.Right);
+        }
+        var nameButton = At(line, Btn(title, () => Edit(t), "Transparent", double.NaN, double.NaN, "编辑任务"));
+        nameButton.HorizontalAlignment = HorizontalAlignment.Left;
+        nameButton.HorizontalContentAlignment = HorizontalAlignment.Left;
+        var detail = At(p, new DockPanel { LastChildFill = true }, 0, 6);
         var when = (t.Since() > now.Date || !t.Daily && t.Since() < now.Date ? t.Since().ToString("M/d ") : "") +
                    (t.Daily ? "每天 " : "") + t.Begins(refTime).ToString("HH:mm");
-        var detailLabel = Label(t.Daily ? "repeat" : "clock", when, muted, 13);
-        At(detail, detailLabel);
-        if (t.Note != "")
-            At(detail, Txt("·   " + t.Note.Replace("\n", " ").Replace("\r", ""), 13, muted),
-               when.Length > 9 ? 139
-               : t.Daily       ? 104
-                               : 73);
-        var edit = At(g, Btn(p, () => Edit(t), "Transparent", double.NaN, 65, "编辑任务"), 57, 0, 120, 0);
-        edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        At(detail, Label(t.Daily ? "repeat" : "clock", when, muted, 12.5));
+        if (pending)
+            At(detail, Txt("·   " + t.Frequency(), 12.5, muted), 9);
+        At(detail, Txt(t.Note == "" ? "" : "·   " + t.Note.Replace("\n", " ").Replace("\r", ""), 12.5, muted), 9);
         var tail = Stack();
         if (done)
-            Center(At(tail, Txt("已完成", 14, page == 3 ? Accent : "#437357", true)));
-        else if (t.Remind && !(past && selected < now.Date))
+            Center(At(tail, Txt("已完成", 14, page == 3 ? Accent : "#37775C", true)));
+        else if (pending)
         {
             var due = t.Next(refTime);
-            Center(At(tail, Number(due.ToString("HH:mm"), 21)));
-            Center(
-                At(tail, Txt(due.Date > refTime.Date ? due.ToString("M/d") + " 提醒" : "提醒", 12, muted), 0, 1));
+            var desc = due.Date > refTime.Date ? due.ToString("M/d") + " 提醒" : "下次提醒";
+            Center(At(tail, Txt(desc, 11.5, "#646677")));
+            Center(At(tail, Number(due.ToString("HH:mm"), 20, t.Daily ? "#643F35" : "#344D7C"), 0, 1));
         }
         else
             Center(At(tail, Txt(past && selected < now.Date ? "未完成" : "不提醒", 14, muted)));
-        var adjust = At(g, Btn(tail, () => Edit(t), "Transparent", 105, 70, "修改提醒时间"));
-        Right(adjust);
+        var timeArea = At(g, new Grid { Width = 112 });
+        Right(timeArea);
+        if (pending)
+        {
+            var adjust =
+                At(timeArea, Btn(tail, () => Edit(t), "Transparent", double.NaN, double.NaN, "修改提醒间隔"));
+            Center(adjust);
+        }
+        else
+            Center(At(timeArea, tail));
     }
     void Toggle(Entry e)
     {

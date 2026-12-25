@@ -9,11 +9,36 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Globalization;
 
+// Keep partially typed data separate from live scheduling and from notification payloads.
+public sealed class EditorBuffer
+{
+    public string Title, Note, Day, Time, Custom;
+    public int Mode;
+    public bool Daily, FixedTime;
+}
+
 public class Entry
 {
+    public EditorBuffer Pending;
     public string Title = "", Note = "";
     public bool Daily, Remind = true;
     public int Minute;
+    // Existing notebooks do not have this field. They retain the original hourly cadence.
+    public int IntervalMinutes = 60;
+    public static bool ValidInterval(int minutes, bool daily)
+    {
+        return minutes >= 1 && minutes <= (daily ? 1439 : 99999);
+    }
+    public string Frequency()
+    {
+        if (!Remind)
+            return "不提醒";
+        if (IntervalMinutes == 60)
+            return "每小时";
+        if (IntervalMinutes % 60 == 0)
+            return "每 " + IntervalMinutes / 60 + " 小时";
+        return "每 " + IntervalMinutes + " 分钟";
+    }
     public string Start = "", Last = "";
     public List<string> Done = new List<string>();
     public static string Day(DateTime d)
@@ -56,16 +81,16 @@ public class Entry
         else
             Done.Add(Cycle(now));
     }
-    // Collapse missed intervals to the most recent scheduled hour.
+    // Collapse missed intervals to the most recent scheduled time.
     public DateTime? Due(DateTime now)
     {
         if (!Remind || Finished(now))
             return null;
         DateTime start = Begins(now);
-        int n = (int)Math.Floor((now - start).TotalHours);
+        long n = (now - start).Ticks / (TimeSpan.TicksPerMinute * IntervalMinutes);
         if (n < 1)
             return null;
-        var t = start.AddHours(n);
+        var t = start.AddMinutes(n * IntervalMinutes);
         return String.CompareOrdinal(Key(t), Last) > 0 ? t : (DateTime?)null;
     }
     public static string Key(DateTime at)
@@ -75,12 +100,15 @@ public class Entry
     public DateTime Next(DateTime now)
     {
         var start = Begins(now);
-        var result = Due(now) ?? start.AddHours(Math.Max(1, 1 + Math.Floor((now - start).TotalHours)));
-        return Daily && result == start.AddDays(1) ? result.AddHours(1) : result;
+        long n = Math.Max(1L, 1L + (now - start).Ticks / (TimeSpan.TicksPerMinute * IntervalMinutes));
+        var result = Due(now) ?? start.AddMinutes(n * IntervalMinutes);
+        // The new daily cycle starts at the configured time, even for intervals like 47 minutes.
+        return Daily && result >= start.AddDays(1) ? start.AddDays(1).AddMinutes(IntervalMinutes) : result;
     }
 }
 public class Notebook
 {
+    public EditorBuffer Pending;
     public List<Entry> Items = new List<Entry>();
     public string ProtectedToken = "";
     public bool PrivateMode;
@@ -110,6 +138,8 @@ public class Notebook
         {
             if (String.IsNullOrWhiteSpace(e.Title) || e.Done == null || e.Minute < 0 || e.Minute >= 1440)
                 throw new InvalidDataException();
+            if (!Entry.ValidInterval(e.IntervalMinutes, e.Daily))
+                e.IntervalMinutes = 60;
             e.Since();
         }
         return data;

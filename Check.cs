@@ -23,6 +23,25 @@ class Check
     public static void Main()
     {
         var now = new DateTime(2026, 4, 15, 9, 0, 0);
+        var start = now.AddHours(8).AddMinutes(47);
+        var half =
+            new Entry { Title = "样例", Minute = 17 * 60 + 47, Start = Entry.Day(start), IntervalMinutes = 30 };
+        Expect(half.Due(start.AddMinutes(29)) == null && half.Next(start) == start.AddMinutes(30),
+               "17:47 plus 30 minutes gives 18:17");
+        half.Last = Entry.Key(half.Due(start.AddMinutes(30)).Value);
+        Expect(half.Due(start.AddMinutes(59)) == null && half.Next(start.AddMinutes(45)) == start.AddHours(1),
+               "30 minutes deduplicated");
+        half.IntervalMinutes = 45;
+        Expect(half.Due(start.AddMinutes(45)) == start.AddMinutes(45), "edited interval anchored to start");
+        half.Toggle(start.AddMinutes(46));
+        Expect(!half.Due(start.AddMinutes(90)).HasValue, "custom repeat stops after completion");
+        var odd = new Entry { Daily = true, Minute = 23 * 60 + 50, Start = Entry.Day(now), IntervalMinutes = 47 };
+        var nextDay = now.Date.AddDays(1);
+        Expect(odd.Next(now.Date.AddHours(23).AddMinutes(50)) == nextDay.AddMinutes(37),
+               "midnight custom interval");
+        odd.Last = Entry.Key(odd.Due(nextDay.AddHours(23).AddMinutes(49)).Value);
+        Expect(odd.Next(nextDay.AddHours(23).AddMinutes(49)) == nextDay.AddDays(1).AddMinutes(37),
+               "non-divisor resets on new occurrence");
         var item = new Entry { Daily = true, Title = "晨读", Minute = 540, Start = Entry.Day(now) };
         Expect(item.Due(now.AddMinutes(59)) == null, "no early reminder");
         Expect(item.Due(now.AddHours(1)) == now.AddHours(1), "first hour");
@@ -53,6 +72,11 @@ class Check
         book.ProtectedToken = Notebook.Protect("fake-test-value");
         Directory.CreateDirectory("work");
         string path = Path.GetFullPath("work/test.json");
+        File.WriteAllText(
+            path, "{\"Items\":[{\"Title\":\"旧任务\",\"Minute\":540,\"Start\":\"2026-04-15\",\"Done\":[]}]}");
+        var legacy = Notebook.Load(path).Items.Single();
+        Expect(legacy.IntervalMinutes == 60 && legacy.Next(now) == now.AddHours(1),
+               "v1.1 data loads with hourly default");
         book.Save(path);
         book.Save(path);
         Expect(!File.ReadAllText(path).Contains("fake-test-value") &&
@@ -90,6 +114,43 @@ partial class Main
     {
         File.WriteAllBytes("work/" + name + ".png", Render(root, w, h));
     }
+    static IEnumerable<T> Nodes<T>(DependencyObject parent)
+        where T : FrameworkElement
+    {
+        for (int j = 0; j < VisualTreeHelper.GetChildrenCount(parent); j++)
+        {
+            var node = VisualTreeHelper.GetChild(parent, j);
+            if (node is T)
+                yield return (T)node;
+            foreach (var child in Nodes<T>(node))
+                yield return child;
+        }
+    }
+    void ClickEditor(string name)
+    {
+        UpdateLayout();
+        Nodes<Button>(editorHost)
+            .First(b => AutomationProperties.GetName(b) == name)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+    }
+    void CheckTargets()
+    {
+        UpdateLayout();
+        var first = rows.Children.OfType<Grid>().First();
+        var label = Nodes<Button>(first).Single(x => AutomationProperties.GetName(x) == "编辑任务");
+        if (label.ActualWidth < 15 || label.ActualWidth > 180)
+            throw new Exception("The task title button extends into blank space");
+        foreach (var pt in new[] { new Point(first.ActualWidth - 145, 18), new Point(first.ActualWidth - 135, 54),
+                                   new Point(first.ActualWidth - 7, 14) })
+        {
+            var v = first.InputHitTest(pt) as DependencyObject;
+            for (; v != null && v != first; v = VisualTreeHelper.GetParent(v))
+                if (v is Button)
+                    throw new Exception("Unexpected button on empty space, page " + page);
+        }
+        Console.WriteLine("PASS task name and blank hit areas on page " + page);
+    }
     public static void VisualTest(string path)
     {
         Styles();
@@ -122,11 +183,16 @@ partial class Main
         add("下班后慢跑 3 公里", 18 * 60, true, "");
         add("给绿萝浇水", 8 * 60, false, "");
         book.Items.Last().Toggle(d);
+        book.Items[0].IntervalMinutes = 30;
+        book.Items[1].IntervalMinutes = 45;
         w.selected = d.Date;
         w.Draw(d);
         w.Shot("preview");
-        w.Edit(book.Items.First());
+        w.CheckTargets();
+        w.Edit(book.Items.First(), true, d);
         w.Shot("edit");
+        w.Edit(book.Items[1], true, d);
+        w.Shot("interval");
         w.ResetEditor();
         w.Settings();
         w.Shot("wechat");
@@ -155,6 +221,7 @@ partial class Main
         w.ResetEditor();
         w.Draw(d.Date.AddHours(22).AddMinutes(25));
         w.Shot("daily");
+        w.CheckTargets();
         w.ChangeGroup(2, d);
         if (w.rows.Children.Count != 1)
             throw new Exception("daily filtering");
@@ -169,6 +236,7 @@ partial class Main
         w.ResetEditor();
         w.Draw(d);
         w.Shot("plan");
+        w.CheckTargets();
         if (w.rows.Children.Count != 6 || w.draftDay.SelectedDate != w.selected)
             throw new Exception("plan day");
         w.draft.Text = "日期测试";
@@ -189,6 +257,7 @@ partial class Main
         w.ResetEditor();
         w.Draw(d);
         w.Shot("history");
+        w.CheckTargets();
         int monthRows = w.rows.Children.Count;
         w.SetPeriod(d, true);
         if (w.rows.Children.Count <= monthRows)
@@ -218,7 +287,7 @@ partial class Main
         w.Width = 800;
         w.Height = 560;
         w.Shot("small", 800, 560);
-        w.Edit(null);
+        w.Edit(book.Items[1], true, d);
         w.Shot("small-edit", 800, 560);
         w.Dismiss();
         w.selected = DateTime.Today;
@@ -234,6 +303,75 @@ partial class Main
         if (!Notebook.Load(path).Items.Last().Finished(DateTime.Now))
             throw new Exception("complete");
         Console.WriteLine("PASS inline editor and saved completion");
+        w.Go(0);
+        w.draft.Text = "间隔设置";
+        w.ClickEditor("设置提醒间隔");
+        w.ClickEditor("30 分钟");
+        w.ClickEditor("添加任务");
+        if (Notebook.Load(path).Items.Last().IntervalMinutes != 30)
+            throw new Exception("half hour preset");
+        w.Edit(book.Items.Last());
+        w.ClickEditor("自定义");
+        var custom =
+            Nodes<TextBox>(w.editorHost).First(b => AutomationProperties.GetName(b) == "自定义提醒分钟数");
+        custom.Text = "0";
+        w.ClickEditor("保存任务");
+        if (w.editing == null || Notebook.Load(path).Items.Last().IntervalMinutes != 30)
+            throw new Exception("zero accepted");
+        custom.Text = "37";
+        w.ClickEditor("保存任务");
+        if (Notebook.Load(path).Items.Last().IntervalMinutes != 37)
+            throw new Exception("persisted interval");
+        w.Edit(book.Items.Last());
+        w.ClickEditor("关闭");
+        w.ClickEditor("保存任务");
+        if (Notebook.Load(path).Items.Last().Remind)
+            throw new Exception("off preset");
+        w.Edit(book.Items.Last());
+        w.ClickEditor("1 小时");
+        w.ClickEditor("保存任务");
+        if (!book.Items.Last().Remind || book.Items.Last().IntervalMinutes != 60)
+            throw new Exception("hour preset");
+        Console.WriteLine("PASS actual interval controls, invalid input, saved custom minutes, off and re-enable");
+        var before = book.Items.Last();
+        w.Edit(before);
+        w.draft.Text = "尚未保存的修改";
+        w.ClickEditor("30 分钟");
+        if (w.HandleBlank(w.draft) || !w.HasOpenEditor())
+            throw new Exception("Editor folded inside input");
+        var hit = w.rows.Children.OfType<Grid>().First();
+        var emptyHit = hit.InputHitTest(new Point(hit.ActualWidth - 135, 20)) as DependencyObject;
+        if (!w.HandleBlank(emptyHit) || w.HasOpenEditor() || w.editing != null)
+            throw new Exception("Did not fold on blank space");
+        var disk = Notebook.Load(path);
+        var original = disk.Items.Last();
+        if (original.Title != "间隔设置" || original.IntervalMinutes != 60 || original.Pending == null ||
+            original.Pending.Title != "尚未保存的修改" || original.Pending.Mode != 1)
+            throw new Exception("Draft changed a scheduled task");
+        w.Go(1);
+        w.Go(0);
+        if (w.HasOpenEditor())
+            throw new Exception("Draft auto-expanded on tab change");
+        w.Edit(before);
+        if (w.draft.Text != "尚未保存的修改")
+            throw new Exception("Lost draft on navigation");
+        w.ClickEditor("保存任务");
+        if (book.Items.Last().IntervalMinutes != 30 || book.Items.Last().Pending != null)
+            throw new Exception("Saving resumed draft failed");
+        w.draft.Text = "准备新建的任务";
+        w.ClickEditor("设置提醒间隔");
+        w.ClickEditor("自定义");
+        Nodes<TextBox>(w.editorHost).First(b => AutomationProperties.GetName(b) == "自定义提醒分钟数").Text = "29";
+        int number = book.Items.Count;
+        if (!w.HandleBlank(w.sheet) || book.Items.Count != number || Notebook.Load(path).Pending.Custom != "29")
+            throw new Exception("New task draft was lost");
+        w.ClickEditor("继续草稿");
+        if (w.draft.Text != "准备新建的任务")
+            throw new Exception("Draft not restored");
+        w.ClickEditor("取消编辑");
+        if (Notebook.Load(path).Pending != null || book.Items.Count != number)
+            throw new Exception("Draft not discarded");
+        Console.WriteLine("PASS fold on blank space, preserve active schedule, resume and discard local drafts");
         w.Go(1);
         w.draft.Text = "每日练习";
         w.draft.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w.draft), 0,

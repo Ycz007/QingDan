@@ -97,7 +97,7 @@ partial class Main
     void ChangeGroup(int value, DateTime now)
     {
         group = value;
-        if (editing == null && String.IsNullOrWhiteSpace(draft.Text))
+        if (editing == null && !HasOpenEditor())
             ResetEditor();
         scroll.ScrollToTop();
         Draw(now);
@@ -185,10 +185,14 @@ partial class Main
             return;
         selected = day.Date;
         Dismiss();
-        if (editing == null && draft != null && draft.Text.Length > 0)
+        if (editing == null && HasOpenEditor())
             draftDay.SelectedDate = selected;
         else
+        {
+            if (!KeepDraft())
+                return;
             ResetEditor();
+        }
         scroll.ScrollToTop();
         Draw(DateTime.Now);
     }

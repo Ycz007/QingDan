@@ -7,7 +7,7 @@ Windows desktop
 ## Users
 在电脑上记录和完成个人任务，希望离开电脑也能在微信收到提醒的用户。
 ## Product Purpose
-创建和勾选任务。每日任务从指定时间起每隔一小时提醒一次，直至完成。
+创建和勾选任务。每日任务从指定时间起按各自设置的间隔提醒，默认一小时，直至完成。
 ## Operating Context
 电脑唤醒且应用在运行时提醒，允许收起至托盘。
 ## Capabilities and Constraints

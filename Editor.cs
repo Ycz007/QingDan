@@ -12,13 +12,95 @@ partial class Main
     TextBox draft;
     DatePicker draftDay;
     Entry editing;
+    Func<EditorBuffer> readBuffer;
+    Func<bool> expandedEditor;
+    bool HasOpenEditor()
+    {
+        return expandedEditor != null && expandedEditor();
+    }
+    bool KeepDraft()
+    {
+        if (readBuffer == null)
+            return true;
+        var value = readBuffer();
+        if (value == null)
+            return true;
+        var old = editing == null ? book.Pending : editing.Pending;
+        if (editing == null)
+            book.Pending = value;
+        else
+            editing.Pending = value;
+        if (Save())
+            return true;
+        if (editing == null)
+            book.Pending = old;
+        else
+            editing.Pending = old;
+        return false;
+    }
+    void CancelEdit()
+    {
+        var old = editing == null ? book.Pending : editing.Pending;
+        if (old != null)
+        {
+            if (editing == null)
+                book.Pending = null;
+            else
+                editing.Pending = null;
+            if (!Save())
+            {
+                if (editing == null)
+                    book.Pending = old;
+                else
+                    editing.Pending = old;
+                return;
+            }
+        }
+        ResetEditor();
+        Draw(DateTime.Now);
+    }
+    void FoldEditor()
+    {
+        if (!HasOpenEditor() || !KeepDraft())
+            return;
+        Keyboard.ClearFocus();
+        ResetEditor();
+        Draw(DateTime.Now);
+    }
+    bool HandleBlank(DependencyObject source)
+    {
+        if (modal != null || !HasOpenEditor() || source == null)
+            return false;
+        // Do not fold for the editor, the calendar popup, buttons, scrollbar or window chrome.
+        var v = source;
+        while (v != null && v != root)
+        {
+            if (v == input || v is System.Windows.Controls.Primitives.ButtonBase ||
+                v is System.Windows.Controls.Primitives.ScrollBar || v is TextBox ||
+                v is System.Windows.Controls.Primitives.Thumb || v is DatePicker || !(v is Visual))
+                return false;
+            v = VisualTreeHelper.GetParent(v);
+        }
+        if (v != root)
+            return false;
+        FoldEditor();
+        return true;
+    }
     void BeginAdd()
     {
         if (page == 3)
             OpenSection(0);
         if (editing != null)
+        {
+            if (!KeepDraft())
+                return;
             ResetEditor();
-        draft.Focus();
+            Draw(DateTime.Now);
+        }
+        if (readBuffer == null && book.Pending != null)
+            Edit(null, true, null, true);
+        else
+            draft.Focus();
     }
     void ResetEditor()
     {
@@ -51,11 +133,35 @@ partial class Main
         };
         update();
     }
-    void Edit(Entry t, bool focus = true)
+    Button Option(string label, bool active, double width, Action choose)
+    {
+        var b = Btn(Txt(label, 12.5, active ? Accent : muted, active), choose, active ? white : "Transparent",
+                    width, 28);
+        AutomationProperties.SetName(b, label);
+        if (active)
+            Shadow(b, 1, 3, .09);
+        return b;
+    }
+
+    void Edit(Entry t, bool focus = true, DateTime? previewAt = null, bool resume = false)
     {
         bool fresh = t == null;
+        if (!fresh && editing == t && readBuffer != null)
+        {
+            draft.Focus();
+            return;
+        }
+        if (!fresh && HasOpenEditor())
+        {
+            if (!KeepDraft())
+                return;
+            Draw(DateTime.Now);
+        }
+        readBuffer = null;
+        expandedEditor = null;
+        var saved = fresh ? (resume ? book.Pending : null) : t.Pending;
         editing = t;
-        var now = DateTime.Now;
+        var now = previewAt ?? DateTime.Now;
         var title = PlainText(fresh ? "" : t.Title, 90, 16, "任务名称");
         draft = title;
         var note = PlainText(fresh ? "" : t.Note, 1500, 14, "备注");
@@ -80,6 +186,24 @@ partial class Main
                                  Padding = new Thickness(8, 0, 8, 0) };
         AutomationProperties.SetName(time, "开始时间");
         bool daily = fresh ? page == 1 : t.Daily, remind = fresh || t.Remind;
+        int interval = fresh ? 60 : t.IntervalMinutes;
+        int mode = !remind ? 0 : interval == 30 ? 1 : interval == 60 ? 2 : 3;
+        var minutes =
+            PlainText(interval != 30 && interval != 60 ? interval.ToString() : "", 5, 14, "自定义提醒分钟数");
+        Func<int?> readInterval = delegate
+        {
+            if (mode == 0)
+                return Entry.ValidInterval(interval, daily) ? interval : 60;
+            if (mode == 1)
+                return 30;
+            if (mode == 2)
+                return 60;
+            int n;
+            return int.TryParse(minutes.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out n) &&
+                           Entry.ValidInterval(n, daily)
+                       ? (int?)n
+                       : null;
+        };
         var warning = Txt("", 13, red);
         warning.Visibility = Visibility.Collapsed;
         Action<string> error = msg =>
@@ -98,6 +222,24 @@ partial class Main
         {
             time.Text = new[] { "07:00", "09:00", "14:00", "19:00" }[group];
             timeChosen = true;
+        }
+        var initialDay = picker.SelectedDate;
+        var initialTime = time.Text;
+        int initialMode = mode;
+        bool initialDaily = daily;
+        if (saved != null)
+        {
+            title.Text = saved.Title;
+            note.Text = saved.Note;
+            picker.SelectedDate = String.IsNullOrEmpty(saved.Day)
+                                      ? (DateTime?)null
+                                      : DateTime.ParseExact(saved.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            time.Text = saved.Time;
+            timeChosen = saved.FixedTime;
+            daily = saved.Daily;
+            mode = saved.Mode;
+            remind = mode != 0;
+            minutes.Text = saved.Custom;
         }
         time.TextChanged += delegate
         {
@@ -125,7 +267,16 @@ partial class Main
             }
             if (!timeChosen)
                 tm = DateTime.Now;
+            var setting = readInterval();
+            if (!setting.HasValue)
+            {
+                error(daily ? "每日任务请输入 1 到 1439 之间的整数分钟。" : "请输入 1 到 99999 之间的整数分钟。");
+                minutes.Focus();
+                minutes.SelectAll();
+                return;
+            }
             var entry = new Entry { Title = title.Text.Trim(),
+                                    IntervalMinutes = setting.Value,
                                     Note = note.Text.Trim(),
                                     Daily = daily,
                                     Remind = remind,
@@ -150,14 +301,19 @@ partial class Main
             }
             else
                 book.Items.Add(entry);
+            var previousDraft = book.Pending;
+            if (fresh)
+                book.Pending = null;
             if (!Save())
             {
+                book.Pending = previousDraft;
                 if (fresh)
                     book.Items.Remove(entry);
                 else
                     book.Items[index] = t;
                 return;
             }
+            readBuffer = null;
             if (page == 2)
             {
                 if (fresh || entry.Start != t.Start)
@@ -194,116 +350,274 @@ partial class Main
                 book.Items.Insert(index, t);
                 return;
             }
+            readBuffer = null;
             Go(page);
         };
         editorHost.Children.Clear();
-        var editor = At(editorHost, Stack());
-        var first = At(editor, new Grid { Height = 46 });
-        var input = At(first, new Grid(), 32, 0, 155);
-        At(input, title);
-        Hint(input, title, "写下任务，按回车添加");
-        var start = At(first, Btn(I(fresh ? "add" : "edit", Accent, 20), () => title.Focus(), "Transparent", 28,
-                                  34, "输入任务"));
-        start.HorizontalAlignment = HorizontalAlignment.Left;
+        var editor = At(editorHost, Stack(), 6, 0, 6, 0);
+        if (fresh && !resume && book.Pending != null)
+        {
+            var bar = At(editor, new Grid { Height = 48 });
+            At(bar, I("note", Accent, 18)).HorizontalAlignment = HorizontalAlignment.Left;
+            At(bar,
+               Txt(String.IsNullOrWhiteSpace(book.Pending.Title) ? "新任务草稿" : book.Pending.Title, 15, ink,
+                   true),
+               30, 0, 110);
+            Right(At(bar, Btn(Txt("继续草稿", 13, Accent, true), () => Edit(null, true, null, true), ActiveFill,
+                              91, 32, "继续草稿")));
+            if (page == 3)
+                input.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var first = At(editor, new Grid { Height = 48 });
+        var textSlot = At(first, new Grid(), 32, 0, 143);
+        At(textSlot, title);
+        Hint(textSlot, title, "写下任务，按回车添加");
+        var lead = At(first, Btn(I(fresh ? "add" : "edit", Accent, 19), () => title.Focus(), "Transparent", 25, 32,
+                                 "输入任务"));
+        lead.HorizontalAlignment = HorizontalAlignment.Left;
         var tools = At(first, Stack(true));
         Right(tools);
-        var memo = At(editor, new Grid { MinHeight = 30 }, 32, 0, 16, 6);
+        var memo = At(editor, new Grid { MinHeight = 28 }, 32, 0, 10, 6);
         At(memo, note);
         Hint(memo, note, "写点备注…");
         memo.Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-        var options = At(editor, Stack(true), 32, 4, 0, 8);
-        At(options, picker);
-        At(options, time, 8);
-        var hint = At(options, Txt("", 12, muted), 12);
-        Action refresh = delegate
+        var options = At(editor, Stack(), 2, 0, 2, 0);
+        options.Visibility = (!fresh || resume) ? Visibility.Visible : Visibility.Collapsed;
+        var schedule = At(options, Stack(true), 0, 1, 0, 9);
+        At(schedule, Txt("开始", 13, muted, true)).Width = 49;
+        picker.Width = 131;
+        time.Width = 66;
+        time.TextAlignment = TextAlignment.Center;
+        At(schedule, picker);
+        At(schedule, time, 6);
+        var recurrence = At(schedule, Box("#F4F3F2", 9), 10);
+        recurrence.Padding = new Thickness(3);
+        var repeats = Stack(true);
+        recurrence.Child = repeats;
+        var intervals = At(options, Stack(true), 0, 0, 0, 11);
+        At(intervals, Txt("提醒", 13, muted, true)).Width = 49;
+        var segment = At(intervals, Box("#F4F3F2", 9));
+        segment.Padding = new Thickness(3);
+        var choices = Stack(true);
+        segment.Child = choices;
+        var custom = At(intervals, Box("#FCFCFC", 8), 8);
+        custom.Width = 95;
+        custom.Height = 34;
+        custom.BorderBrush = C("#D8D4CF");
+        custom.BorderThickness = new Thickness(1);
+        var inner = new Grid();
+        custom.Child = inner;
+        At(inner, minutes, 7, 0, 35);
+        Right(At(inner, Txt("分钟", 12, muted), 0, 0, 7));
+        minutes.TextAlignment = TextAlignment.Center;
+        minutes.GotKeyboardFocus += delegate
         {
+            custom.BorderBrush = C(Accent);
+        };
+        minutes.LostKeyboardFocus += delegate
+        {
+            custom.BorderBrush = C("#D8D4CF");
+        };
+        var rule = At(options, Box("#EEECEB", 0));
+        rule.Height = 1;
+        At(editor, warning, 2, 5, 0, 3);
+        var foot = At(editor, new Grid(), 2, 8, 0, 8);
+        var preview = At(foot, Stack(true), 0, 0, 144);
+        var indicator = At(preview, I("bell", Accent, 15), 0, 0, 6);
+        var hint = At(preview, Txt("", 12.5, muted));
+        var actions = At(foot, Stack(true));
+        Right(actions);
+        At(actions,
+           Btn(Txt(saved == null ? "取消" : "放弃草稿", 13, muted), CancelEdit, "Transparent", 66, 33, "取消编辑"),
+           0, 0, 5);
+        var save = At(actions, Btn(Txt(fresh ? "添加" : "保存", 13, white, true), submit, Accent, 73, 33));
+        AutomationProperties.SetName(save, fresh ? "添加任务" : "保存任务");
+
+        Action previewTime = delegate
+        {
+            int? n = readInterval();
             DateTime tm;
-            if (!DateTime.TryParseExact(time.Text.Trim().Replace('：', ':'), new[] { "H:mm", "HH:mm" },
-                                        CultureInfo.InvariantCulture, DateTimeStyles.None, out tm))
+            indicator.Visibility = remind ? Visibility.Visible : Visibility.Collapsed;
+            if (!remind)
             {
-                hint.Text = "例如 09:30";
+                hint.Text = "不发送提醒";
                 return;
             }
-            hint.Text = (daily ? "每天 · " : "") + (remind ? "每小时提醒" : "关闭提醒");
+            if (!n.HasValue)
+            {
+                hint.Text = daily ? "请输入 1–1439 分钟" : "请输入正整数分钟";
+                return;
+            }
+            if (!picker.SelectedDate.HasValue ||
+                !DateTime.TryParseExact(time.Text.Trim().Replace('：', ':'), new[] { "H:mm", "HH:mm" },
+                                        CultureInfo.InvariantCulture, DateTimeStyles.None, out tm))
+            {
+                hint.Text = "请检查开始时间";
+                return;
+            }
+            DateTime clock = previewAt ?? DateTime.Now;
+            if (!timeChosen)
+                tm = clock;
+            var test = new Entry { Minute = tm.Hour * 60 + tm.Minute, Daily = daily,
+                                   Start = Entry.Day(picker.SelectedDate.Value), IntervalMinutes = n.Value };
+            if (!fresh && test.Start == t.Start && test.Minute == t.Minute && daily == t.Daily)
+            {
+                test.Last = t.Last;
+                if (t.Finished(clock))
+                {
+                    hint.Text = daily ? "本轮已完成" : "已完成，提醒已停止";
+                    return;
+                }
+            }
+            var due = test.Next(clock);
+            hint.Text = due <= clock ? "已到提醒时间"
+                                     : "下次提醒  " +
+                                           (due.Date == clock.Date              ? ""
+                                            : due.Date == clock.Date.AddDays(1) ? "明天 "
+                                                                                : due.ToString("M/d ")) +
+                                           due.ToString("HH:mm");
+        };
+        Action updateFoot = delegate
+        {
+            bool expanded = options.Visibility == Visibility.Visible;
+            foot.Visibility =
+                !fresh || title.Text.Trim() != "" || expanded || memo.Visibility == Visibility.Visible
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            save.IsEnabled = !String.IsNullOrWhiteSpace(title.Text);
+            previewTime();
+        };
+        Action state = null;
+        Action showOptions = delegate
+        {
+            if (!timeChosen)
+                time.Text = DateTime.Now.ToString("HH:mm");
+            timeChosen = true;
+            options.Visibility = Visibility.Visible;
+            state();
+        };
+        Action showNote = delegate
+        {
+            memo.Visibility = memo.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
+            state();
+            if (memo.IsVisible)
+                note.Focus();
+        };
+        state = delegate
+        {
+            warning.Visibility = Visibility.Collapsed;
+            bool expanded = options.Visibility == Visibility.Visible;
+            tools.Children.Clear();
+            title.FontSize = expanded ? 17 : 16;
+            title.FontWeight = expanded ? FontWeights.Bold : FontWeights.Normal;
+            if (!expanded)
+            {
+                At(tools, Btn(I("calendar", muted, 18), delegate {
+                       showOptions();
+                       time.Focus();
+                       time.SelectAll();
+                   }, "Transparent", 33, 34, "开始日期和时间"));
+                At(tools, Btn(I("repeat", daily ? Accent : muted, 18), delegate {
+                       daily = !daily;
+                       showOptions();
+                       title.Focus();
+                   }, "Transparent", 33, 34, "设置重复"));
+                At(tools, Btn(I(remind ? "bell" : "off", remind ? Accent : muted, 18), showOptions, "Transparent",
+                              33, 34, "设置提醒间隔"));
+                At(tools, Btn(I("note", muted, 18), showNote, "Transparent", 33, 34, "备注"));
+            }
+            else
+            {
+                At(tools,
+                   Btn(Label("note", memo.Visibility == Visibility.Visible ? "收起备注" : "备注", muted, 12.5),
+                       showNote, "Transparent", 82, 30, "切换备注"));
+                if (!fresh)
+                    At(tools, Btn(I("trash", "#A46256", 17), remove, "Transparent", 30, 30, "删除任务"));
+            }
+            repeats.Children.Clear();
+            choices.Children.Clear();
+            for (int i = 0; i < 2; i++)
+            {
+                bool every = i == 1;
+                At(repeats, Option(every ? "每天" : "单次", daily == every, 63, delegate {
+                       daily = every;
+                       state();
+                   }));
+            }
+            string[] modes = { "关闭", "30 分钟", "1 小时", "自定义" };
+            int[] widths = { 46, 64, 59, 62 };
+            for (int i = 0; i < modes.Length; i++)
+            {
+                int choice = i;
+                At(choices, Option(modes[i], mode == i, widths[i], delegate {
+                       mode = choice;
+                       remind = choice != 0;
+                       state();
+                       if (mode == 3)
+                       {
+                           minutes.Focus();
+                           minutes.SelectAll();
+                       }
+                   }));
+            }
+            custom.Visibility = mode == 3 ? Visibility.Visible : Visibility.Collapsed;
+            updateFoot();
+        };
+        minutes.KeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                submit();
+            }
+        };
+        time.KeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                submit();
+            }
+        };
+        minutes.TextChanged += delegate
+        {
+            warning.Visibility = Visibility.Collapsed;
+            previewTime();
         };
         time.TextChanged += delegate
         {
-            refresh();
+            warning.Visibility = Visibility.Collapsed;
+            previewTime();
         };
-        refresh();
-        options.Visibility = fresh && !slotTime ? Visibility.Collapsed : Visibility.Visible;
-        At(tools, Btn(I("calendar"), delegate {
-               options.Visibility =
-                   options.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-               if (options.IsVisible)
-               {
-                   if (!timeChosen)
-                       time.Text = DateTime.Now.ToString("HH:mm");
-                   timeChosen = true;
-                   time.Focus();
-                   time.SelectAll();
-               }
-           }, "Transparent", 34, 34, "开始日期和时间"));
-        var repeat = At(tools, Btn(null, delegate {}, "Transparent", 34, 34));
-        var bell = At(tools, Btn(null, delegate {}, "Transparent", 34, 34));
-        Action state = delegate
+        picker.SelectedDateChanged += delegate
         {
-            repeat.Content = I("repeat", daily ? Accent : muted, 18);
-            repeat.ToolTip = daily ? "每天重复，点击改为单次" : "单次，点击改为每天重复";
-            bell.Content = I(remind ? "bell" : "off", remind ? Accent : muted, 18);
-            bell.ToolTip = remind ? "未完成时每小时提醒，点击关闭" : "点击开启每小时提醒";
-            refresh();
+            warning.Visibility = Visibility.Collapsed;
+            previewTime();
         };
-        state();
-        repeat.Click += delegate
-        {
-            daily = !daily;
-            if (!timeChosen)
-                time.Text = DateTime.Now.ToString("HH:mm");
-            options.Visibility = Visibility.Visible;
-            state();
-            title.Focus();
-        };
-        bell.Click += delegate
-        {
-            remind = !remind;
-            state();
-            title.Focus();
-        };
-        At(tools, Btn(I("note", muted, 18), delegate {
-               memo.Visibility =
-                   memo.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
-               if (memo.IsVisible)
-                   note.Focus();
-           }, "Transparent", 34, 34, "备注"));
-        At(editor, warning, 32, 0, 0, 6);
-        var foot = At(editor, new Grid(), 32, 1, 3, 9);
-        if (!fresh)
-            At(foot, Btn(I("trash", red, 17), remove, "Transparent", 30, 32, "删除任务")).HorizontalAlignment =
-                HorizontalAlignment.Left;
-        var actions = At(foot, Stack(true));
-        Right(actions);
-        At(actions, Btn("取消", ResetEditor, "Transparent", 64, 32));
-        At(actions, Btn(Txt(fresh ? "添加" : "保存", 13, white, true), submit, Accent, 68, 32));
-        Action update = () => foot.Visibility =
-            (!fresh || title.Text.Trim() != "" || options.Visibility == Visibility.Visible ||
-             memo.Visibility == Visibility.Visible)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
         title.TextChanged += delegate
         {
-            update();
+            updateFoot();
         };
-        options.IsVisibleChanged += delegate
+        state();
+        expandedEditor = () => foot.Visibility == Visibility.Visible || !fresh;
+        readBuffer = delegate
         {
-            update();
+            bool dirty = title.Text != (fresh ? "" : t.Title) || note.Text != (fresh ? "" : t.Note) ||
+                         picker.SelectedDate != initialDay || time.Text != initialTime || daily != initialDaily ||
+                         mode != initialMode || (mode == 3 && minutes.Text != interval.ToString());
+            if (!dirty && saved == null)
+                return null;
+            return new EditorBuffer { Title = title.Text,
+                                      Note = note.Text,
+                                      Day =
+                                          picker.SelectedDate.HasValue ? Entry.Day(picker.SelectedDate.Value) : "",
+                                      Time = time.Text,
+                                      FixedTime = timeChosen,
+                                      Daily = daily,
+                                      Mode = mode,
+                                      Custom = minutes.Text };
         };
-        memo.IsVisibleChanged += delegate
-        {
-            update();
-        };
-        update();
-
         if (page == 3)
             this.input.Visibility = fresh ? Visibility.Collapsed : Visibility.Visible;
         if (focus)
