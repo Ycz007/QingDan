@@ -151,6 +151,22 @@ partial class Main
         }
         Console.WriteLine("PASS task name and blank hit areas on page " + page);
     }
+    void CheckHint(TextBox field)
+    {
+        UpdateLayout();
+        var hint = ((Grid)field.Parent).Children.OfType<TextBlock>().Single();
+        var caret = field.GetRectFromCharacterIndex(0);
+        double gap = hint.TranslatePoint(new Point(), field).X - caret.X - SystemParameters.CaretWidth;
+        if (caret.IsEmpty || gap < 3 || !hint.IsVisible)
+            throw new Exception("Caret and placeholder overlap: " + gap);
+        field.Text = "测";
+        if (hint.Visibility != Visibility.Collapsed)
+            throw new Exception("Placeholder visible with text");
+        field.Clear();
+        if (hint.Visibility != Visibility.Visible)
+            throw new Exception("Placeholder not restored");
+        Console.WriteLine("PASS " + AutomationProperties.GetName(field) + " placeholder, caret gap " + gap);
+    }
     public static void VisualTest(string path)
     {
         Styles();
@@ -175,6 +191,10 @@ partial class Main
         w.Show();
         w.UpdateLayout();
         w.Shot("empty");
+        w.CheckHint(w.draft);
+        w.ClickEditor("备注");
+        w.CheckHint(Nodes<TextBox>(w.editorHost).Single(b => AutomationProperties.GetName(b) == "备注"));
+        w.ResetEditor();
         var d = new DateTime(2026, 4, 15, 9, 25, 0);
         Action<string, int, bool, string> add = (name, hour, daily, note) => book.Items.Add(
             new Entry { Title = name, Daily = daily, Start = Entry.Day(d), Minute = hour, Note = note });

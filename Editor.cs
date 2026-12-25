@@ -123,7 +123,9 @@ partial class Main
     }
     static void Hint(Grid p, TextBox field, string hint)
     {
-        var placeholder = At(p, Txt(hint, field.FontSize, muted));
+        // Leave room for the caret, including wider Windows accessibility settings.
+        double inset = Math.Max(6, Math.Ceiling(SystemParameters.CaretWidth) + 4);
+        var placeholder = At(p, Txt(hint, field.FontSize, muted), inset);
         placeholder.IsHitTestVisible = false;
         Action update = () => placeholder.Visibility =
             field.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
