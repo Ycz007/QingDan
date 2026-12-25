@@ -79,14 +79,15 @@ partial class Main : Window
         return Btn(Txt(label, 14, white, true), act, blue, width, 38);
     }
     static readonly Dictionary<string, string> glyph = new Dictionary<string, string> {
+        { "moon", "M20,15 A9,9 0 0 1 9,4 A9,9 0 1 0 20,15 Z" },
         { "left", "M15,6 L9,12 L15,18" },
         { "list", "M9,5 H21 M9,12 H21 M9,19 H21 M3,4 H5 V6 H3 Z M3,11 H5 V13 H3 Z M3,18 H5 V20 H3 Z" },
         { "today", "M12,2 V4 M12,20 V22 M2,12 H4 M20,12 H22 M5,5 L6.5,6.5 M17.5,17.5 L19,19 M5,19 L6.5,17.5 " +
-                   "M17.5,6.5 L19,5 M17,12 A5,5 0 1 0 7,12 A5,5 0 1 0 17,12" },
+                       "M17.5,6.5 L19,5 M17,12 A5,5 0 1 0 7,12 A5,5 0 1 0 17,12" },
         { "repeat", "M4,11 V9 Q4,6 7,6 H20 L16,2 M20,13 V15 Q20,18 17,18 H4 L8,22 M16,10 L20,6 M8,14 L4,18" },
         { "done", "M21,12 A9,9 0 1 1 12,3 Q14,3 15,3.5 M8,11 L11.5,14.5 20,5.5" },
         { "calendar", "M5,5 H19 Q21,5 21,7 V19 Q21,21 19,21 H5 Q3,21 3,19 V7 Q3,5 5,5 Z M3,10 H21 M8,3 V7 M16,3 " +
-                      "V7 M8,15 H11" },
+                          "V7 M8,15 H11" },
         { "clock", "M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 M12,7 V12 L15,14" },
         { "bell", "M5,11 C5,1 19,1 19,11 L19,13 Q19,15 21,17 H3 Q5,15 5,13 Z M10,20 Q12,23 14,20 M12,2 V3" },
         { "edit", "M4,16 L16,4 Q17,3 18,4 L20,6 Q21,7 20,8 L8,20 L3,21 Z M14,6 L18,10" },

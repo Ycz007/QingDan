@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 partial class Main : Window
 {
@@ -150,9 +150,10 @@ partial class Main : Window
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(63, GridUnitType.Star) });
         var bg = Fade("#694637", "#C38A6C");
         bg.GradientStops.Insert(1, new GradientStop(C("#915C45").Color, .52));
-        var rail = At(layout, new Grid { Background = bg });
-        MakePaper(rail);
-        var sheet = At(layout, new Grid { Background = Fade("#F7EEE8", "#F2F3F9") });
+        homeRail = At(layout, new Grid { Background = bg });
+        MakePaper(homeRail);
+        pageRail = At(layout, new Grid { ClipToBounds = true });
+        sheet = At(layout, new Grid { Background = Fade("#F7EEE8", "#F2F3F9") });
         Grid.SetColumn(sheet, 1);
         body = At(sheet, new Grid { MaxWidth = 940 });
         body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100) });
@@ -162,7 +163,7 @@ partial class Main : Window
         var titles = At(body, new Grid(), 30, 31, 32, 0);
         At(titles, heading);
         Right(At(titles, progress, 0, 7));
-        var input = At(body, Box("#FCFFFFFF", 17), 29, 0, 29, 13);
+        input = At(body, Box("#FCFFFFFF", 17), 29, 0, 29, 13);
         Grid.SetRow(input, 1);
         Shadow(input, 3, 13, .05);
         input.Child = editorHost;
@@ -243,11 +244,15 @@ partial class Main : Window
     }
     bool ForDate(Entry t, DateTime now)
     {
-        if (selected == now.Date)
+        return OnDate(t, selected, now);
+    }
+    static bool OnDate(Entry t, DateTime day, DateTime now)
+    {
+        if (day == now.Date)
             return t.Today(now);
         if (t.Daily)
-            return t.Since() <= selected;
-        return t.Since() == selected || t.Done.Contains(Entry.Day(selected));
+            return t.Since() <= day;
+        return t.Since() == day || t.Done.Contains(Entry.Day(day));
     }
     bool IsDone(Entry t, DateTime now)
     {
@@ -262,24 +267,22 @@ partial class Main : Window
         var future = book.Items.Where(t => t.Since() > now.Date).ToList();
         int completed = book.Items.Sum(t => t.Done.Count);
         int finished = today.Count(t => IsDone(t, now));
-        PaintPaper(now);
+        ApplyTheme();
+        if (page == 0)
+            PaintPaper(now);
         menu.Children.Clear();
         for (int i = 0; i < names.Length; i++)
         {
             int n = i;
-            var col = page == i ? blue : ink;
-            var tab = Box(page == i ? "#F4E8DF" : "Transparent", 25);
+            var col = page == i ? Accent : ink;
+            var tab = Box(page == i ? ActiveFill : "Transparent", 25);
             tab.Child = Label(icons[i], names[i], col, 14);
             Center((FrameworkElement)tab.Child);
             tab.Width = 96;
             tab.Height = 45;
             var b = At(menu, Btn(tab,
                                  () =>
-                                 {
-                                     if (n == 0)
-                                         selected = DateTime.Today;
-                                     Go(n);
-                                 },
+                                 { OpenSection(n); },
                                  "Transparent", 96, 45));
             AutomationProperties.SetName(b, names[i]);
         }
@@ -293,27 +296,18 @@ partial class Main : Window
             new[] { "已完成  " + finished + " / " + today.Count, "每天重复   ·   " + daily.Count + " 项",
                     "尚未开始   ·   " + future.Count + " 项", "完成记录   ·   " + completed + " 条" }[page];
         if (page == 3)
-        {
-            string last = "";
-            foreach (var x in book.Items.SelectMany(t => t.Done.Select(d => new { Task = t, Day = d }))
-                         .OrderByDescending(x => x.Day))
-            {
-                if (last != x.Day)
-                {
-                    last = x.Day;
-                    At(rows, Txt(last == Entry.Day(now) ? "今天" : last, 13, muted, true), 11, 10, 0, 8);
-                }
-                Row(x.Task, now, x.Day);
-            }
-        }
+            History(now);
+        else if (page == 2)
+            Planner(now);
+        else if (page == 1)
+            Routines(now, daily);
         else
         {
-            var list = page == 0 ? today : page == 1 ? daily : future;
             bool sep = false;
-            foreach (var e in list.OrderBy(t => page == 0 ? IsDone(t, now) : t.Finished(now))
-                         .ThenBy(t => t.Begins(page == 0 && selected != now.Date ? selected : now)))
+            foreach (var e in today.OrderBy(t => IsDone(t, now))
+                         .ThenBy(t => t.Begins(selected != now.Date ? selected : now)))
             {
-                if (page == 0 && !sep && IsDone(e, now))
+                if (!sep && IsDone(e, now))
                 {
                     sep = true;
                     At(rows, Txt("已完成   " + finished, 14, muted, true), 12, 11, 0, 10);
@@ -326,23 +320,29 @@ partial class Main : Window
             var empty = At(rows, Stack(), 0, 64, 10, 0);
             Center(empty);
             Center(At(empty, Txt(new[] {
-                          "还没有任务", "还没有每日任务", "还没有未来的安排", "还没有完成记录"
+                          "还没有任务", "还没有每日任务", "这天还没有安排", "这段时间还没有完成记录"
                       }[page], 17, ink, true)));
             Center(At(empty, Txt(new[] {
                           "在上面写下第一件事，按回车保存。", "在这里新增的任务会每天重复。",
-                              "点击日历图标，选择开始日期。", "勾选完成的任务会保存在这里。"
+                              "在上方输入任务，就能加到这一天。", "勾选完成的任务会保存在这里。"
                       }[page], 14, muted), 0, 9));
         }
     }
     void Row(Entry t, DateTime now, string history)
     {
-        bool past = page == 0 && selected != now.Date;
+        bool past = (page == 0 || page == 2) && selected != now.Date;
         var refTime = past ? selected.AddMinutes(t.Minute) : now;
         bool done = history != null || (past ? IsDone(t, now) : t.Finished(now));
         var g = At(rows, new Grid { Height = 76 }, 9, 2, 19, 10);
         var bg = At(g, Box(white, 18));
         Shadow(bg, 4, 11, .045);
         string tint = done ? "#E7F1E9" : t.Daily ? "#FCEAE0" : "#E8EEFA";
+        if (!done && page == 1)
+            tint = SlotTints[Slot(t)];
+        if (!done && page == 2)
+            tint = t.Daily ? "#E6EEF9" : "#F9EDE4";
+        if (page == 3)
+            tint = "#EEEDFF";
         var stub = At(g, Box(tint));
         Right(stub);
         stub.CornerRadius = new CornerRadius(0, 18, 18, 0);
@@ -390,7 +390,7 @@ partial class Main : Window
         edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var tail = Stack();
         if (done)
-            Center(At(tail, Txt("已完成", 14, "#437357", true)));
+            Center(At(tail, Txt("已完成", 14, page == 3 ? Accent : "#437357", true)));
         else if (t.Remind && !(past && selected < now.Date))
         {
             var due = t.Next(refTime);

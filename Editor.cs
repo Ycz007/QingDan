@@ -10,9 +10,12 @@ using System.Globalization;
 partial class Main
 {
     TextBox draft;
+    DatePicker draftDay;
     Entry editing;
     void BeginAdd()
     {
+        if (page == 3)
+            OpenSection(0);
         if (editing != null)
             ResetEditor();
         draft.Focus();
@@ -21,13 +24,13 @@ partial class Main
     {
         Edit(null, false);
     }
-    static TextBox PlainText(string value, int limit, double size, string label)
+    TextBox PlainText(string value, int limit, double size, string label)
     {
         var tb = new TextBox { Text = value,
                                MaxLength = limit,
                                FontSize = size,
                                Foreground = C(ink),
-                               CaretBrush = C(blue),
+                               CaretBrush = C(Accent),
                                Padding = new Thickness(0),
                                Background = Brushes.Transparent,
                                BorderThickness = new Thickness(0),
@@ -61,14 +64,14 @@ partial class Main
         note.MaxHeight = 60;
         note.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         var picker =
-            new DatePicker { SelectedDate =
-                                 fresh ? (page == 0 ? selected : now.Date.AddDays(page == 2 ? 1 : 0)) : t.Since(),
+            new DatePicker { SelectedDate = fresh ? (page == 0 || page == 2 ? selected : now.Date) : t.Since(),
                              Height = 34,
                              Width = 150,
                              FontSize = 13,
                              DisplayDateStart = new DateTime(1900, 1, 1),
                              DisplayDateEnd = new DateTime(9998, 12, 31),
                              FirstDayOfWeek = DayOfWeek.Monday };
+        draftDay = picker;
         var time = new TextBox { Text = (fresh ? now : t.Begins(now)).ToString("HH:mm"),
                                  Height = 34,
                                  Width = 75,
@@ -90,6 +93,12 @@ partial class Main
             error("请检查开始日期。");
         };
         bool timeChosen = !fresh;
+        bool slotTime = fresh && page == 1 && group >= 0;
+        if (slotTime)
+        {
+            time.Text = new[] { "07:00", "09:00", "14:00", "19:00" }[group];
+            timeChosen = true;
+        }
         time.TextChanged += delegate
         {
             timeChosen = true;
@@ -149,8 +158,19 @@ partial class Main
                     book.Items[index] = t;
                 return;
             }
-            selected = entry.Since() > DateTime.Today ? entry.Since() : DateTime.Today;
-            Go(page == 1 && entry.Daily ? 1 : 0);
+            if (page == 2)
+            {
+                if (fresh || entry.Start != t.Start)
+                    selected = entry.Since();
+                Go(2);
+            }
+            else
+            {
+                if (page == 1 && group >= 0 && Slot(entry) != group)
+                    group = -1;
+                selected = entry.Since() > DateTime.Today ? entry.Since() : DateTime.Today;
+                Go(page == 1 && entry.Daily ? 1 : 0);
+            }
             if (fresh)
                 draft.Focus();
         };
@@ -182,8 +202,8 @@ partial class Main
         var input = At(first, new Grid(), 32, 0, 155);
         At(input, title);
         Hint(input, title, "写下任务，按回车添加");
-        var start = At(first, Btn(I(fresh ? "add" : "edit", blue, 20), () => title.Focus(), "Transparent", 28, 34,
-                                  "输入任务"));
+        var start = At(first, Btn(I(fresh ? "add" : "edit", Accent, 20), () => title.Focus(), "Transparent", 28,
+                                  34, "输入任务"));
         start.HorizontalAlignment = HorizontalAlignment.Left;
         var tools = At(first, Stack(true));
         Right(tools);
@@ -211,7 +231,7 @@ partial class Main
             refresh();
         };
         refresh();
-        options.Visibility = fresh && page != 2 ? Visibility.Collapsed : Visibility.Visible;
+        options.Visibility = fresh && !slotTime ? Visibility.Collapsed : Visibility.Visible;
         At(tools, Btn(I("calendar"), delegate {
                options.Visibility =
                    options.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
@@ -228,9 +248,9 @@ partial class Main
         var bell = At(tools, Btn(null, delegate {}, "Transparent", 34, 34));
         Action state = delegate
         {
-            repeat.Content = I("repeat", daily ? blue : muted, 18);
+            repeat.Content = I("repeat", daily ? Accent : muted, 18);
             repeat.ToolTip = daily ? "每天重复，点击改为单次" : "单次，点击改为每天重复";
-            bell.Content = I(remind ? "bell" : "off", remind ? blue : muted, 18);
+            bell.Content = I(remind ? "bell" : "off", remind ? Accent : muted, 18);
             bell.ToolTip = remind ? "未完成时每小时提醒，点击关闭" : "点击开启每小时提醒";
             refresh();
         };
@@ -264,7 +284,7 @@ partial class Main
         var actions = At(foot, Stack(true));
         Right(actions);
         At(actions, Btn("取消", ResetEditor, "Transparent", 64, 32));
-        At(actions, Btn(Txt(fresh ? "添加" : "保存", 13, white, true), submit, blue, 68, 32));
+        At(actions, Btn(Txt(fresh ? "添加" : "保存", 13, white, true), submit, Accent, 68, 32));
         Action update = () => foot.Visibility =
             (!fresh || title.Text.Trim() != "" || options.Visibility == Visibility.Visible ||
              memo.Visibility == Visibility.Visible)
@@ -284,6 +304,8 @@ partial class Main
         };
         update();
 
+        if (page == 3)
+            this.input.Visibility = fresh ? Visibility.Collapsed : Visibility.Visible;
         if (focus)
         {
             title.Focus();

@@ -75,7 +75,7 @@ partial class Main
         v.Measure(new Size(w, h));
         v.Arrange(new Rect(0, 0, w, h));
         v.UpdateLayout();
-        int ratio = w == 128 ? 1 : 2;
+        int ratio = w == 128 || w == 800 ? 1 : 2;
         var target = new RenderTargetBitmap(w * ratio, h * ratio, 96 * ratio, 96 * ratio, PixelFormats.Pbgra32);
         target.Render(v);
         var encoder = new PngBitmapEncoder();
@@ -131,6 +131,90 @@ partial class Main
         w.Settings();
         w.Shot("wechat");
         w.Dismiss();
+        var saved = book.Items;
+        book.Items = new List<Entry>();
+        add("晨间拉伸", 7 * 60 + 15, true, "十分钟就好");
+        add("整理工作清单", 9 * 60, true, "先挑三件最重要的事");
+        add("午饭后散步", 12 * 60 + 30, true, "");
+        add("读书半小时", 20 * 60, true, "");
+        add("写日记", 22 * 60, true, "");
+        for (int i = 0; i < book.Items.Count; i++)
+        {
+            Entry item = book.Items[i];
+            item.Start = Entry.Day(d.Date.AddDays(-26 + i * 4));
+            for (int k = 1; k <= 26 - i * 4; k++)
+                if ((i + 2 + k * 7) % 5 != 0 && (i + k) % 4 != 0)
+                    item.Done.Add(Entry.Day(d.AddDays(-k)));
+        }
+        book.Items[0].Done.Add(Entry.Day(d));
+        book.Items[1].Done.Add(Entry.Day(d));
+        book.Items[2].Done.Add(Entry.Day(d));
+        add("预约周末的羽毛球场", 10 * 60, false, "");
+        book.Items.Last().Toggle(d);
+        w.page = 1;
+        w.ResetEditor();
+        w.Draw(d.Date.AddHours(22).AddMinutes(25));
+        w.Shot("daily");
+        w.ChangeGroup(2, d);
+        if (w.rows.Children.Count != 1)
+            throw new Exception("daily filtering");
+        w.ChangeGroup(-1, d);
+        if (w.rows.Children.Count != 5)
+            throw new Exception("daily reset");
+        Console.WriteLine("PASS time groups and reset");
+        add("取快递", 16 * 60, false, "南门驿站");
+        book.Items.Last().Start = Entry.Day(d.AddDays(1));
+        w.selected = d.Date.AddDays(1);
+        w.page = 2;
+        w.ResetEditor();
+        w.Draw(d);
+        w.Shot("plan");
+        if (w.rows.Children.Count != 6 || w.draftDay.SelectedDate != w.selected)
+            throw new Exception("plan day");
+        w.draft.Text = "日期测试";
+        w.PickDay(new DateTime(2028, 2, 29));
+        if (w.draftDay.SelectedDate != new DateTime(2028, 2, 29))
+            throw new Exception("leap day");
+        if (w.draft.Text != "日期测试")
+            throw new Exception("draft preservation");
+        w.PickDay(DateTime.Today.AddDays(6));
+        w.draft.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w.draft), 0,
+                                            Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+        if (w.page != 2 || book.Items.Last().Since() != DateTime.Today.AddDays(6) || w.draft.Text != "")
+            throw new Exception("plan input");
+        book.Items.RemoveAt(book.Items.Count - 1);
+        Console.WriteLine("PASS calendar selection, daily occurrences, leap day and adding to selected date");
+        w.page = 3;
+        w.period = d.Date;
+        w.ResetEditor();
+        w.Draw(d);
+        w.Shot("history");
+        int monthRows = w.rows.Children.Count;
+        w.SetPeriod(d, true);
+        if (w.rows.Children.Count <= monthRows)
+            throw new Exception("annual history");
+        w.Shot("year");
+        w.SetPeriod(d.AddYears(-1), true);
+        if (!w.progress.Text.Contains("0 条"))
+            throw new Exception("history filtering");
+        Console.WriteLine("PASS monthly and annual history, no data");
+        w.annual = false;
+        w.period = d.Date;
+        w.selected = d.Date.AddDays(1);
+        w.Width = 800;
+        w.Height = 560;
+        foreach (int i in new[] { 1, 2, 3 })
+        {
+            w.page = i;
+            w.ResetEditor();
+            w.Draw(i == 1 ? d.Date.AddHours(22).AddMinutes(25) : d);
+            w.Shot("compact" + i, 800, 560);
+        }
+        book.Items = saved;
+        w.selected = d.Date;
+        w.page = 0;
+        w.ResetEditor();
+        w.Draw(d);
         w.Width = 800;
         w.Height = 560;
         w.Shot("small", 800, 560);
