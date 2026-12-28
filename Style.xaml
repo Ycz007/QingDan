@@ -267,6 +267,21 @@
   </ControlTemplate>
  </Setter.Value></Setter>
 </Style>
+<Style x:Key="JournalDate" TargetType="DatePicker">
+ <Setter Property="Template"><Setter.Value>
+  <ControlTemplate TargetType="DatePicker">
+   <Grid x:Name="PART_Root">
+    <Button x:Name="PART_Button" ToolTip="选择手记日期" Padding="3,0,7,0">
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Text="{TemplateBinding Tag}" Foreground="#286954" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
+      <Path Margin="9,2,0,0" VerticalAlignment="Center" Stroke="#678271" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M0,0 L4,4 8,0"/>
+     </StackPanel>
+    </Button>
+    <Popup x:Name="PART_Popup" StaysOpen="False" Placement="Bottom" HorizontalOffset="-14" AllowsTransparency="True"/>
+   </Grid>
+  </ControlTemplate>
+ </Setter.Value></Setter>
+</Style>
 <Style TargetType="ScrollBar">
  <Setter Property="Width" Value="10"/>
  <Setter Property="Template"><Setter.Value>

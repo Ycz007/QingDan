@@ -125,7 +125,7 @@ public class Notebook
                    : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(ProtectedToken),
                                                                      null, DataProtectionScope.CurrentUser));
     }
-    static JavaScriptSerializer Json()
+    internal static JavaScriptSerializer Json()
     {
         return new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
     }
@@ -146,8 +146,12 @@ public class Notebook
     }
     public void Save(string file)
     {
+        WriteLocal(file, this);
+    }
+    internal static void WriteLocal(string file, object data)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(file));
-        File.WriteAllText(file + ".tmp", Json().Serialize(this), new UTF8Encoding(false));
+        File.WriteAllText(file + ".tmp", Json().Serialize(data), new UTF8Encoding(false));
         if (File.Exists(file))
             File.Replace(file + ".tmp", file, file + ".bak", true);
         else

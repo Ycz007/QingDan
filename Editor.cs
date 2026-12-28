@@ -20,6 +20,8 @@ partial class Main
     }
     bool KeepDraft()
     {
+        if (page == JournalPage)
+            return SaveNote(true);
         if (readBuffer == null)
             return true;
         var value = readBuffer();
@@ -88,8 +90,10 @@ partial class Main
     }
     void BeginAdd()
     {
-        if (page == 3)
+        if (page == 3 || page == JournalPage)
             OpenSection(0);
+        if (page == JournalPage)
+            return;
         if (editing != null)
         {
             if (!KeepDraft())
@@ -145,6 +149,35 @@ partial class Main
         return b;
     }
 
+    DatePicker DayPicker(DateTime day, DateTime lastDay)
+    {
+        var picker =
+            new DatePicker { SelectedDate = day,
+                             Height = 34,
+                             Width = 150,
+                             FontSize = 13,
+                             DisplayDateStart = new DateTime(1900, 1, 1),
+                             DisplayDateEnd = lastDay,
+                             FirstDayOfWeek = DayOfWeek.Monday };
+        var calendar = new Style(typeof(System.Windows.Controls.Calendar),
+                                 (Style)Application.Current.FindResource("TaskCalendar"));
+        calendar.Resources["DayAccent"] = C(Accent);
+        calendar.Resources["DayTint"] = C(ActiveFill);
+        calendar.Setters.Add(new EventSetter(Button.ClickEvent, new RoutedEventHandler(delegate(object sender, RoutedEventArgs e)
+        {
+            var button = e.OriginalSource as Button;
+            if (button == null || button.Name != "TodayButton")
+                return;
+            picker.SelectedDate = DateTime.Today;
+            picker.DisplayDate = DateTime.Today;
+            picker.IsDropDownOpen = false;
+            picker.Focus();
+            e.Handled = true;
+        })));
+        picker.CalendarStyle = calendar;
+        return picker;
+    }
+
     void Edit(Entry t, bool focus = true, DateTime? previewAt = null, bool resume = false)
     {
         bool fresh = t == null;
@@ -171,30 +204,8 @@ partial class Main
         note.TextWrapping = TextWrapping.Wrap;
         note.MaxHeight = 60;
         note.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-        var picker =
-            new DatePicker { SelectedDate = fresh ? (page == 0 || page == 2 ? selected : now.Date) : t.Since(),
-                             Height = 34,
-                             Width = 150,
-                             FontSize = 13,
-                             DisplayDateStart = new DateTime(1900, 1, 1),
-                             DisplayDateEnd = new DateTime(9998, 12, 31),
-                             FirstDayOfWeek = DayOfWeek.Monday };
-        var calendar = new Style(typeof(System.Windows.Controls.Calendar),
-                                 (Style)Application.Current.FindResource("TaskCalendar"));
-        calendar.Resources["DayAccent"] = C(Accent);
-        calendar.Resources["DayTint"] = C(ActiveFill);
-        calendar.Setters.Add(new EventSetter(Button.ClickEvent, new RoutedEventHandler(delegate(object sender, RoutedEventArgs e)
-        {
-            var button = e.OriginalSource as Button;
-            if (button == null || button.Name != "TodayButton")
-                return;
-            picker.SelectedDate = DateTime.Today;
-            picker.DisplayDate = DateTime.Today;
-            picker.IsDropDownOpen = false;
-            picker.Focus();
-            e.Handled = true;
-        })));
-        picker.CalendarStyle = calendar;
+        var picker = DayPicker(fresh ? (page == 0 || page == 2 ? selected : now.Date) : t.Since(),
+                               new DateTime(9998, 12, 31));
         draftDay = picker;
         var time = new TextBox { Text = (fresh ? now : t.Begins(now)).ToString("HH:mm"),
                                  Height = 34,

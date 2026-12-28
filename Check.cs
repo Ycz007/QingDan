@@ -88,7 +88,13 @@ class Check
                    !WeChat.Result("{\"code\":905}").StartsWith("已受理"),
                "PushPlus response");
         var app = new Application();
-        global::Main.VisualTest(path);
+        try { global::Main.VisualTest(path); }
+        catch (Exception ex)
+        {
+            var error = ex.GetBaseException();
+            Console.Error.WriteLine(error.Message + " " + error.StackTrace);
+            Environment.ExitCode = 1;
+        }
         app.Shutdown();
     }
 }
@@ -308,6 +314,129 @@ partial class Main
         if (picker.IsDropDownOpen || draftDay != picker || !HasOpenEditor())
             throw new Exception("Escape should only dismiss the popup");
         Console.WriteLine("PASS calendar screen fit, selection, month/year navigation, today and Escape");
+    }
+    void JournalTest()
+    {
+        Width = 960;
+        Height = 704;
+        string testFile = JournalFile;
+        Notebook.WriteLocal(testFile, new List<JournalPlan>());
+        int taskCount = book.Items.Count;
+        DateTime today = DateTime.Today;
+        string key = Entry.Day(today);
+        string yesterday = Entry.Day(today.AddDays(-1));
+        Action<string> press = name =>
+        {
+            UpdateLayout();
+            var button = Nodes<Button>(root).First(b => b.IsVisible && AutomationProperties.GetName(b) == name);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+        };
+        Func<TextBox> note = () =>
+        {
+            UpdateLayout();
+            return Nodes<TextBox>(journalHost).Single(b => AutomationProperties.GetName(b) == "每日手记");
+        };
+        press("手记");
+        Shot("journal-empty");
+        journalTool.Text = "读完《小王子》";
+        press("创建计划");
+        note().Text = "读到小王子和狐狸告别。";
+        press("新建计划");
+        journalTool.Text = "学习 Java";
+        press("创建计划");
+        var java = plan;
+        if (note().Text != "" || plan.Title != "学习 Java")
+            throw new Exception("Journal plan creation");
+        note().Text = "今天用 ArrayList 写了一个小书架。\r\n能按书名查找，也能把读过的书移到另一个列表。";
+        press("任务  0/0");
+        foreach (var task in new[] { "写一个图书管理小程序", "用 HashMap 做索引", "把图书数据写入文件" })
+        {
+            journalTool.Text = task;
+            press("保存计划任务");
+        }
+        press("标为完成");
+        if (java.Tasks[0].Done != key || java.CountText() != "1/3" || book.Items.Count != taskCount)
+            throw new Exception("Plan progress or reminder separation");
+        press("撤销完成");
+        if (java.Tasks[0].Done != "") throw new Exception("Undo journal task");
+        press("标为完成");
+        Shot("journal-tasks");
+        press("手记");
+        press("前一天");
+        note().Text = "弄清楚了接口和实现类的区别，试着给书架加了排序。";
+        press("前一天");
+        note().Text = "写好了 Book 类，给每本书加上书名、作者和阅读状态。";
+        press("回到今天");
+        Shot("journal");
+        var field = note();
+        field.Text += "\r\n明天试试按作者搜索。";
+        var frame = new DispatcherFrame();
+        var wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        wait.Tick += delegate { wait.Stop(); frame.Continue = false; };
+        wait.Start();
+        Dispatcher.PushFrame(frame);
+        if (noteDirty || !File.ReadAllText(testFile).Contains("按作者搜索"))
+            throw new Exception("Autosave did not persist");
+        Tick(today.AddHours(12));
+        Tick(today.AddDays(1));
+        if (field != note() || notePicker.Tag.ToString().Contains("今天") || journalDay != today)
+            throw new Exception("Midnight moved the entry");
+        Tick(today.AddHours(12));
+        Console.WriteLine("PASS delayed journal autosave and midnight while writing");
+        press(yesterday);
+        if (!note().Text.StartsWith("弄清楚")) throw new Exception("Journal history");
+        note().Text = "练习了接口和实现类。";
+        notePicker.IsDropDownOpen = true;
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        if (!notePicker.IsDropDownOpen) throw new Exception("Journal date popup");
+        notePicker.SelectedDate = today;
+        notePicker.IsDropDownOpen = false;
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        UpdateLayout();
+        if (journalDay != today || !note().Text.Contains("按作者搜索"))
+            throw new Exception("Journal date picker " + journalDay + " picker " + notePicker.SelectedDate + " " + note().Text);
+        press("读完《小王子》");
+        if (note().Text != "读到小王子和狐狸告别。") throw new Exception("Mixed plans");
+        press("学习 Java");
+        Width = 800;
+        Height = 560;
+        Shot("journal-small", 800, 560);
+        note().Text += "记一笔。";
+        press("清单");
+        plans = null;
+        press("手记");
+        if (plan.Notes.Count != 3 || plan.Notes[yesterday] != "练习了接口和实现类。" ||
+            !note().Text.EndsWith("记一笔。") || plan.CountText() != "1/3" ||
+            File.ReadAllText(file).Contains("小王子"))
+            throw new Exception("Journal persistence");
+        Console.WriteLine("PASS journal creation, backfill, calendar, per-day edits, restart and task isolation");
+        PlanName(plan);
+        journalTool.Text = "Java 笔记";
+        press("保存名称");
+        press("任务  1/3");
+        journalTool.Text = "待添加";
+        press("标为完成");
+        if (journalTool.Text != "待添加")
+            throw new Exception("Task draft dropped on toggle");
+        press("撤销完成");
+        CloseJournalTool();
+        press("用 HashMap 做索引");
+        journalTool.Text = "学习 Map";
+        press("保存计划任务");
+        if (plan.Title != "Java 笔记" || plan.Tasks[1].Title != "学习 Map")
+            throw new Exception("Plan rename or editing task");
+        press("删除计划任务");
+        press("确认删除");
+        if (plan.Tasks.Count != 2) throw new Exception("Plan task deletion");
+        RemovePlan(plan);
+        press("取消删除");
+        if (plans.Count != 2) throw new Exception("Plan cancel");
+        RemovePlan(plan);
+        press("确认删除");
+        if (plans.Count != 1 || !note().Text.Contains("狐狸")) throw new Exception("Plan deletion");
+        press("清单");
+        Console.WriteLine("PASS plan task completion, undo, rename, delete and preserving other plans");
     }
     public static void VisualTest(string path)
     {
@@ -559,6 +688,7 @@ partial class Main
         Console.WriteLine("PASS date ruler");
         w.CheckDelete();
         book.Items.Clear();
+        w.JournalTest();
         var example = new Entry { Title = "测试时钟", Minute = 9 * 60, Start = Entry.Day(d), Daily = true };
         book.Items.Add(example);
         w.Tick(d);

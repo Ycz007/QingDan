@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.2.3.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.2.3.0")]
+[assembly:System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.3.0.0")]
 
 partial class Main : Window
 {
@@ -29,13 +29,14 @@ partial class Main : Window
                                              HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     TextBlock heading = Txt("", 28, ink, true), progress = Txt("", 14, muted), phoneStatus = Txt("", 12, white);
     Grid modal;
-    Grid body, editorHost = new Grid();
+    Grid body, titles, editorHost = new Grid(), journalHost = new Grid();
     Forms.NotifyIcon tray;
     bool exit;
     string status = "";
     DateTime lastTick;
-    static readonly string[] names = { "清单", "每日", "计划", "完成" };
-    static readonly string[] icons = { "list", "repeat", "calendar", "done" };
+    const int JournalPage = 4;
+    static readonly string[] names = { "清单", "每日", "计划", "完成", "手记" };
+    static readonly string[] icons = { "list", "repeat", "calendar", "done", "journal" };
     static readonly CultureInfo zh = CultureInfo.GetCultureInfo("zh-CN");
     static EventWaitHandle signal;
     [STAThread]
@@ -95,6 +96,7 @@ partial class Main : Window
     {
         book = data;
         file = path;
+        journalTimer.Tick += delegate { SaveNote(false); };
         Title = "晴单";
         Icon = Logo();
         FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
@@ -122,6 +124,11 @@ partial class Main : Window
         };
         Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
         {
+            if (page == JournalPage && !SaveNote(true))
+            {
+                e.Cancel = true;
+                return;
+            }
             if (!exit && tray != null)
             {
                 e.Cancel = true;
@@ -131,12 +138,23 @@ partial class Main : Window
         };
         PreviewKeyDown += delegate(object s, KeyEventArgs e)
         {
-            if (e.Key == Key.Escape)
+            if (page == JournalPage && modal == null && Keyboard.Modifiers == ModifierKeys.Control &&
+                (e.Key == Key.S || e.Key == Key.N))
+            {
+                if (e.Key == Key.S)
+                    SaveNote(true);
+                else
+                    StartPlan();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
             {
                 if (draftDay != null && draftDay.IsDropDownOpen)
                     draftDay.IsDropDownOpen = false;
                 else if (modal != null)
                     Dismiss();
+                else if (page == JournalPage)
+                    CloseJournalTool();
                 else
                     FoldEditor();
                 e.Handled = true;
@@ -168,7 +186,7 @@ partial class Main : Window
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
         body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(84) });
-        var titles = At(body, new Grid(), 30, 31, 32, 0);
+        titles = At(body, new Grid(), 30, 31, 32, 0);
         At(titles, heading);
         Right(At(titles, progress, 0, 7));
         input = At(body, Box("#FCFFFFFF", 17), 29, 0, 29, 13);
@@ -180,6 +198,8 @@ partial class Main : Window
         scroll.Content = rows;
         At(body, scroll, 20, 0, 10, 0);
         Grid.SetRow(scroll, 2);
+        At(body, journalHost);
+        Grid.SetRowSpan(journalHost, 3);
         var dock = At(body, Box("#F5FFFFFF", 32), 0, 3, 0, 20);
         Grid.SetRow(dock, 3);
         dock.Padding = new Thickness(6);
@@ -249,9 +269,28 @@ partial class Main : Window
         if (!KeepDraft())
             return;
         Dismiss();
+        if (p == JournalPage && page != JournalPage)
+        {
+            journalDay = DateTime.Today;
+            taskMode = false;
+        }
         page = p;
         scroll.ScrollToTop();
-        ResetEditor();
+        if (page == JournalPage)
+        {
+            readBuffer = null;
+            expandedEditor = null;
+            editing = null;
+        }
+        else
+        {
+            journalHost.Children.Clear();
+            refreshJournalDate = null;
+            notePicker = null;
+            cancelTool = null;
+            journalTool = null;
+            ResetEditor();
+        }
         Draw(DateTime.Now);
     }
     bool ForDate(Entry t, DateTime now)
@@ -290,13 +329,18 @@ partial class Main : Window
             var tab = Box(page == i ? ActiveFill : "Transparent", 25);
             tab.Child = Label(icons[i], names[i], col, 14);
             Center((FrameworkElement)tab.Child);
-            tab.Width = 96;
+            tab.Width = 88;
             tab.Height = 45;
             var b = At(menu, Btn(tab,
                                  () =>
                                  { OpenSection(n); },
-                                 "Transparent", 96, 45));
+                                 "Transparent", tab.Width, 45));
             AutomationProperties.SetName(b, names[i]);
+        }
+        if (page == JournalPage)
+        {
+            DrawJournal();
+            return;
         }
         heading.Text = new[] { selected == now.Date ? "今日清单" : selected.ToString("M月d日") + "清单",
                                "每日任务", "计划中", "已完成" }[page];
@@ -466,10 +510,12 @@ partial class Main : Window
     }
     async void Tick(DateTime now)
     {
+        if (page == JournalPage && refreshJournalDate != null && lastTick.Date != now.Date)
+            refreshJournalDate(now.Date);
         if (lastTick != default(DateTime) && selected == lastTick.Date && now.Date != lastTick.Date)
         {
             selected = now.Date;
-            if (editing == null && draft.Text.Length == 0)
+            if (page != JournalPage && editing == null && draft.Text.Length == 0)
                 ResetEditor();
         }
         var due = book.Items.Where(t => t.Due(now).HasValue).ToList();
@@ -488,7 +534,8 @@ partial class Main : Window
             due.Count > 0)
         {
             lastTick = now;
-            Draw(now);
+            if (page != JournalPage)
+                Draw(now);
         }
         if (due.Count > 0 && book.ProtectedToken != "")
         {
@@ -505,7 +552,8 @@ partial class Main : Window
             if (book.ProtectedToken == key)
             {
                 status = result;
-                Draw(DateTime.Now);
+                if (page != JournalPage)
+                    Draw(DateTime.Now);
             }
         }
     }

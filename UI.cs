@@ -91,6 +91,7 @@ partial class Main : Window
         { "clock", "M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 M12,7 V12 L15,14" },
         { "bell", "M5,11 C5,1 19,1 19,11 L19,13 Q19,15 21,17 H3 Q5,15 5,13 Z M10,20 Q12,23 14,20 M12,2 V3" },
         { "edit", "M4,16 L16,4 Q17,3 18,4 L20,6 Q21,7 20,8 L8,20 L3,21 Z M14,6 L18,10" },
+        { "journal", "M6,3 H18 Q20,3 20,5 V19 Q20,21 18,21 H6 Q4,21 4,19 V5 Q4,3 6,3 Z M8,3 V21 M12,8 H16 M12,12 H15" },
         { "check", "M5,12 L10,17 L19,7" },
         { "add", "M12,4 V20 M4,12 H20" },
         { "off", "M3,3 L21,21 M5,8 L5,13 Q5,15 3,17 H17 M19,13 V10 C19,5 14,2 9,4 M10,20 Q12,23 14,20" },
@@ -169,17 +170,17 @@ partial class Main
     }
     ContextMenu TaskMenu(Entry task)
     {
+        return EditMenu(() => Edit(task), () => AskDelete(task), () => book.Items.Contains(task));
+    }
+    ContextMenu EditMenu(Action onEdit, Action onDelete, Func<bool> valid)
+    {
         var actions = new ContextMenu { Style = (Style)FindResource("TaskActions") };
         var edit = new MenuItem { Header = Label("edit", "编辑", ink), Background = C(ActiveFill) };
         var delete = new MenuItem { Header = Label("trash", "删除", red), Background = C("#FCEDE9") };
         AutomationProperties.SetName(edit, "编辑任务");
         AutomationProperties.SetName(delete, "删除任务");
-        edit.Click += delegate
-        {
-            if (modal == null && book.Items.Contains(task))
-                Edit(task);
-        };
-        delete.Click += delegate { AskDelete(task); };
+        edit.Click += delegate { if (modal == null && valid()) onEdit(); };
+        delete.Click += delegate { if (modal == null && valid()) onDelete(); };
         actions.Items.Add(edit);
         actions.Items.Add(delete);
         return actions;
@@ -189,6 +190,34 @@ partial class Main
     void AskDelete(Entry task)
     {
         if (modal != null || !book.Items.Contains(task))
+            return;
+        string details = task.Daily ? "删除后不再重复，且无法恢复。" : "删除后无法恢复。";
+        if (task.Done.Count > 0)
+            details = (task.Daily ? "每日重复将停止，" : "") + task.Done.Count +
+                      " 条完成记录也会一并删除。\n此操作无法撤销。";
+        ConfirmRemoval(task.Daily ? "删除每日任务？" : "删除任务？", task.Title, details, delegate
+        {
+            int index = book.Items.IndexOf(task);
+            if (index >= 0)
+            {
+                book.Items.RemoveAt(index);
+                if (!Save())
+                {
+                    book.Items.Insert(index, task);
+                    return false;
+                }
+            }
+            return true;
+        }, delegate
+        {
+            if (editing == task)
+                ResetEditor();
+            Draw(DateTime.Now);
+        });
+    }
+    void ConfirmRemoval(string question, string name, string details, Func<bool> remove, Action refresh)
+    {
+        if (modal != null)
             return;
         returnFocus = Keyboard.FocusedElement;
         modal = At(layout, new Grid { Background = C("#53302726") });
@@ -215,14 +244,10 @@ partial class Main
         var badge = At(heading, Box("#FBECE8", 12));
         badge.Width = badge.Height = 38;
         badge.Child = I("trash", red, 22);
-        At(heading, Txt(task.Daily ? "删除每日任务？" : "删除任务？", 19, ink, true), 12);
-        var title = At(content, Txt(task.Title, 16, ink, true), 0, 17);
+        At(heading, Txt(question, 19, ink, true), 12);
+        var title = At(content, Txt(name, 16, ink, true), 0, 17);
         title.TextWrapping = TextWrapping.Wrap;
         title.LineHeight = 24;
-        string details = task.Daily ? "删除后不再重复，且无法恢复。" : "删除后无法恢复。";
-        if (task.Done.Count > 0)
-            details = (task.Daily ? "每日重复将停止，" : "") + task.Done.Count +
-                      " 条完成记录也会一并删除。\n此操作无法撤销。";
         Info(content, details, 6);
         var buttons = At(content, Stack(true), 0, 23);
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
@@ -230,20 +255,11 @@ partial class Main
         AutomationProperties.SetName(cancel, "取消删除");
         var confirm = At(buttons, Btn(Txt("删除", 14, white, true), delegate
         {
-            int index = book.Items.IndexOf(task);
-            if (index >= 0)
+            if (remove())
             {
-                book.Items.RemoveAt(index);
-                if (!Save())
-                {
-                    book.Items.Insert(index, task);
-                    return;
-                }
+                Dismiss();
+                refresh();
             }
-            Dismiss();
-            if (editing == task)
-                ResetEditor();
-            Draw(DateTime.Now);
         }, red, 84, 36), 10);
         AutomationProperties.SetName(confirm, "确认删除");
         cancel.Focus();

@@ -16,8 +16,8 @@ partial class Main
     int historyLimit = 50;
     bool annual;
     DateTime period = DateTime.Today;
-    static readonly string[] Accents = { blue, "#265ACC", "#2A5FA6", "#524BC0" };
-    static readonly string[] Fills = { "#F4E8DF", "#E0E9FB", "#DCEAF8", "#E7E5FA" };
+    static readonly string[] Accents = { blue, "#265ACC", "#2A5FA6", "#524BC0", "#286954" };
+    static readonly string[] Fills = { "#F4E8DF", "#E0E9FB", "#DCEAF8", "#E7E5FA", "#DFEEE6" };
     string Accent
     {
         get {
@@ -58,13 +58,17 @@ partial class Main
         homeRail.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
         pageRail.Visibility = page == 0 ? Visibility.Collapsed : Visibility.Visible;
         pageRail.Children.Clear();
-        input.Visibility = page == 3 && editing == null ? Visibility.Collapsed : Visibility.Visible;
-        var tops = new[] { "#F7EEE8", "#EDF2FC", "#DFE9F1", "#ECEBFB" };
+        bool journal = page == JournalPage;
+        journalHost.Visibility = journal ? Visibility.Visible : Visibility.Collapsed;
+        titles.Visibility = scroll.Visibility = journal ? Visibility.Collapsed : Visibility.Visible;
+        input.Visibility = journal || (page == 3 && editing == null) ? Visibility.Collapsed : Visibility.Visible;
+        var tops = new[] { "#F7EEE8", "#EDF2FC", "#DFE9F1", "#ECEBFB", "#F3F5EE" };
         sheet.Background = Fade(tops[page], "#F2F3F9");
         heading.Foreground = C(page == 3 ? "#39354F" : ink);
         if (page == 0)
             return;
-        pageRail.Background = page == 2   ? Fade("#374352", "#DCE6F1")
+        pageRail.Background = journal     ? Fade("#264C46", "#69947D")
+                              : page == 2 ? Fade("#374352", "#DCE6F1")
                               : page == 1 ? Fade("#D8E2F7", "#EAEFFC")
                                           : Fade("#DEDCF6", "#F0F0F8");
     }
