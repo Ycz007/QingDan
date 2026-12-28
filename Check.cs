@@ -605,6 +605,37 @@ partial class Main
         Console.WriteLine("PASS favorite URL, local storage, masking, search, edit, delete and clipboard formats");
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    static extern int WindowStyleBits(IntPtr handle, int index);
+    void CheckDeskPin(FrameworkElement surface)
+    {
+        Action<bool> verify = expected =>
+        {
+            desktop.UpdateLayout();
+            CheckDesktop();
+            var handle = new System.Windows.Interop.WindowInteropHelper(desktop).Handle;
+            bool nativePin = (WindowStyleBits(handle, -20 /* GWL_EXSTYLE */) & 8 /* WS_EX_TOPMOST */) != 0;
+            if (nativePin != expected || desktop.Topmost != expected || Topmost ||
+                AutomationProperties.GetName(deskPin) != (expected ? "取消置顶" : "置顶桌面清单") ||
+                Notebook.Json().Deserialize<DeskOptions>(File.ReadAllText(DeskFile)).Pinned != expected)
+                throw new Exception("Desktop pin state mismatch, expected " + expected);
+        };
+        verify(false);
+        deskPin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        verify(true);
+        File.WriteAllBytes("work/desktop-pinned.png", Render(surface, (int)desktop.ActualWidth, (int)desktop.ActualHeight));
+        ToggleDesktop();
+        ToggleDesktop();
+        verify(true);
+        desktop.Hide();
+        desktop.Topmost = false;
+        deskOptions = new DeskOptions();
+        StartDesktop();
+        verify(true);
+        deskPin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        verify(false);
+        Console.WriteLine("PASS desktop pin, native topmost, hide/show, restart settings, unpin and main window isolation");
+    }
     void DesktopTest()
     {
         if (InsideWorkArea(new Rect(-1280, 0, 1280, 720), new Point(-220, 580), 320, 450) != new Point(-320, 270))
@@ -635,6 +666,7 @@ partial class Main
         Console.WriteLine("PASS desktop startup, visibility preference, monitor bounds and saved position");
         var surface = (FrameworkElement)desktop.Content;
         File.WriteAllBytes("work/desktop.png", Render(surface, (int)desktop.ActualWidth, (int)desktop.ActualHeight));
+        CheckDeskPin(surface);
         Func<string, bool> visible = name => Nodes<TextBlock>(surface).Any(n => n.Text == name);
         Action<string> check = name =>
         {

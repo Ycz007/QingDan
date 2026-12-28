@@ -14,12 +14,13 @@ using Forms = System.Windows.Forms;
 public class DeskOptions
 {
     public bool Visible = true;
+    public bool Pinned;
     public double? X, Y;
 }
 
 partial class Main
 {
-    Button desktopButton;
+    Button desktopButton, deskPin;
     Forms.ToolStripMenuItem desktopToggle;
     Window desktop;
     DeskOptions deskOptions = new DeskOptions();
@@ -49,7 +50,31 @@ partial class Main
         deskOptions.X = desktop.Left;
         deskOptions.Y = desktop.Top;
         try { Notebook.WriteLocal(DeskFile, deskOptions); }
-        catch { desktopButton.ToolTip = "未能记住桌面清单的位置"; }
+        catch { desktopButton.ToolTip = "未能保存桌面清单设置"; }
+    }
+
+    void ApplyDeskPin()
+    {
+        bool pinned = deskOptions.Pinned;
+        desktop.Topmost = pinned;
+        var icon = I("pin", pinned ? blue : muted, 17);
+        icon.RenderTransformOrigin = new Point(.5, .5);
+        icon.RenderTransform = new RotateTransform(pinned ? 0 : 35);
+        deskPin.Content = icon;
+        deskPin.Background = C(pinned ? "#F4E5D9" : "Transparent");
+        string action = pinned ? "取消置顶" : "置顶桌面清单";
+        deskPin.ToolTip = action;
+        AutomationProperties.SetName(deskPin, action);
+    }
+
+    void ToggleDeskPin()
+    {
+        deskOptions.Pinned = !deskOptions.Pinned;
+        ApplyDeskPin();
+        SaveDeskPosition();
+        lastForeground = IntPtr.Zero;
+        if (!deskOptions.Pinned)
+            CheckDesktop(true);
     }
 
     void ToggleDesktop()
@@ -85,6 +110,7 @@ partial class Main
             desktop.Left = Math.Max(area.Left, area.Right - desktop.Width - 24);
             desktop.Top = area.Top + 28;
         }
+        ApplyDeskPin();
         desktop.Show();
         RefreshDesk(DateTime.Now);
         FitDesktop();
@@ -114,9 +140,9 @@ partial class Main
 
     // Keep this an independent non-topmost window. When Explorer raises the desktop
     // (Win+D), place the list immediately above that surface without activating it.
-    void CheckDesktop()
+    void CheckDesktop(bool unpinning = false)
     {
-        if (desktop == null || !desktop.IsVisible || desktop.IsActive) return;
+        if (desktop == null || !desktop.IsVisible || desktop.Topmost || (desktop.IsActive && !unpinning)) return;
         var foreground = GetForegroundWindow();
         if (foreground == IntPtr.Zero || foreground == lastForeground) return;
         lastForeground = foreground;
@@ -163,6 +189,7 @@ partial class Main
         deskDate = At(name, Txt("", 12, muted), 10, 4);
         var controls = At(bar, Stack(true));
         Right(controls);
+        deskPin = At(controls, Btn(null, ToggleDeskPin, "Transparent", 29, 29), 0, 0, 2);
         At(controls, Btn(I("open", muted, 16), Restore, "Transparent", 29, 31, "打开晴单"));
         At(controls, Btn(I("close", muted, 16), ToggleDesktop, "Transparent", 29, 31, "隐藏桌面清单"));
         name.Background = Brushes.Transparent;

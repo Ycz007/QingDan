@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.5.1.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.5.1.0")]
+[assembly:System.Reflection.AssemblyVersion("1.5.2.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.5.2.0")]
 
 partial class Main : Window
 {
