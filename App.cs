@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.4.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.4.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.4.1.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.4.1.0")]
 
 partial class Main : Window
 {
@@ -35,7 +35,8 @@ partial class Main : Window
     string status = "";
     DateTime lastTick;
     const int JournalPage = 4;
-    static readonly string[] names = { "清单", "每日", "计划", "完成", "手记" };
+    static readonly string[] names = { "清单", "每日", "日历", "完成", "手记" };
+    static readonly int[] navigation = { 0, 1, 2, JournalPage, 3 };
     static readonly string[] icons = { "list", "repeat", "calendar", "done", "journal" };
     static readonly CultureInfo zh = CultureInfo.GetCultureInfo("zh-CN");
     static EventWaitHandle signal;
@@ -330,25 +331,20 @@ partial class Main : Window
         var today = book.Items.Where(t => ForDate(t, now)).ToList();
         var daily = book.Items.Where(t => t.Daily).ToList();
         var future = book.Items.Where(t => t.Since() > now.Date).ToList();
-        int completed = book.Items.Sum(t => t.Done.Count);
         int finished = today.Count(t => IsDone(t, now));
         ApplyTheme();
         if (page == 0)
             PaintPaper(now);
         menu.Children.Clear();
-        for (int i = 0; i < names.Length; i++)
+        foreach (int i in navigation)
         {
-            int n = i;
             var col = page == i ? Accent : ink;
             var tab = Box(page == i ? ActiveFill : "Transparent", 25);
             tab.Child = Label(icons[i], names[i], col, 14);
             Center((FrameworkElement)tab.Child);
             tab.Width = 88;
             tab.Height = 45;
-            var b = At(menu, Btn(tab,
-                                 () =>
-                                 { OpenSection(n); },
-                                 "Transparent", tab.Width, 45));
+            var b = At(menu, Btn(tab, () => OpenSection(i), "Transparent", tab.Width, 45));
             AutomationProperties.SetName(b, names[i]);
         }
         if (page == JournalPage)
@@ -357,14 +353,14 @@ partial class Main : Window
             return;
         }
         heading.Text = new[] { selected == now.Date ? "今日清单" : selected.ToString("M月d日") + "清单",
-                               "每日任务", "计划中", "已完成" }[page];
+                               "每日任务", "日历", "已完成" }[page];
         phoneStatus.Text = book.ProtectedToken == ""                      ? "未设置"
                            : status != "" && !status.StartsWith("已受理") ? "推送异常"
                                                                           : "已开启";
         rows.Children.Clear();
         progress.Text =
             new[] { "已完成  " + finished + " / " + today.Count, "每天重复   ·   " + daily.Count + " 项",
-                    "尚未开始   ·   " + future.Count + " 项", "完成记录   ·   " + completed + " 条" }[page];
+                    "尚未开始   ·   " + future.Count + " 项", "" }[page];
         if (page == 3)
             History(now);
         else if (page == 2)
@@ -398,24 +394,12 @@ partial class Main : Window
                       }[page], 14, muted), 0, 9));
         }
     }
-    void Row(Entry t, DateTime now, string history)
+    Grid TicketRow(string tint, bool done, Action toggle, bool enabled, out Border stub)
     {
-        bool past = (page == 0 || page == 2) && selected != now.Date;
-        var refTime = past ? selected.AddMinutes(t.Minute) : now;
-        bool done = history != null || (past ? IsDone(t, now) : t.Finished(now));
         var g = At(rows, new Grid { Height = 74 }, 9, 2, 19, 9);
-        g.ContextMenu = TaskMenu(t);
         var bg = At(g, Box(white, 15));
         Shadow(bg, 3, 11, .038);
-        string tint = done ? "#F0F7F2" : t.Daily ? "#FCF1EA" : "#EFF4FD";
-        if (!done && page == 1)
-            tint = SlotTints[Slot(t)];
-        if (!done && page == 2)
-            tint = t.Daily ? "#E9F1FC" : "#FCF2EA";
-        if (page == 3)
-            tint = "#F1EFFF";
-        bool pending = t.Remind && !done && !(past && selected < now.Date);
-        var stub = At(g, Box(tint));
+        stub = At(g, Box(tint));
         Right(stub);
         stub.CornerRadius = new CornerRadius(0, 15, 15, 0);
         stub.Height = 74;
@@ -431,10 +415,9 @@ partial class Main : Window
         var mark = Box(done ? "#378363" : "#F4F3F1", 9);
         mark.Width = mark.Height = 29;
         mark.Child = I("check", done ? white : "#918D88", 20);
-        var check = At(g, Btn(mark, () => Toggle(t), "Transparent", 44, 44, done ? "撤销完成" : "标为完成"), 8);
+        var check = At(g, Btn(mark, toggle, "Transparent", 44, 44, done ? "撤销完成" : "标为完成"), 8);
         check.HorizontalAlignment = HorizontalAlignment.Left;
-        check.IsEnabled =
-            !past && t.Since() <= now.Date && (history == null || !t.Daily || history == t.Cycle(now));
+        check.IsEnabled = enabled;
         if (!done)
         {
             check.MouseEnter += delegate
@@ -448,6 +431,25 @@ partial class Main : Window
                 mark.Child = I("check", "#918D88", 20);
             };
         }
+        return g;
+    }
+    void Row(Entry t, DateTime now, string history)
+    {
+        bool past = (page == 0 || page == 2) && selected != now.Date;
+        var refTime = past ? selected.AddMinutes(t.Minute) : now;
+        bool done = history != null || (past ? IsDone(t, now) : t.Finished(now));
+        string tint = done ? "#F0F7F2" : t.Daily ? "#FCF1EA" : "#EFF4FD";
+        if (!done && page == 1)
+            tint = SlotTints[Slot(t)];
+        if (!done && page == 2)
+            tint = t.Daily ? "#E9F1FC" : "#FCF2EA";
+        if (page == 3)
+            tint = "#F1EFFF";
+        bool pending = t.Remind && !done && !(past && selected < now.Date);
+        Border stub;
+        bool enabled = !past && t.Since() <= now.Date && (history == null || !t.Daily || history == t.Cycle(now));
+        var g = TicketRow(tint, done, () => Toggle(t), enabled, out stub);
+        g.ContextMenu = TaskMenu(t);
         var p = At(g, Stack(), 58, 0, 124, 0);
         p.VerticalAlignment = VerticalAlignment.Center;
         var title = Txt(t.Title, 16, done ? muted : ink, true);

@@ -319,6 +319,7 @@ partial class Main
     {
         Width = 960;
         Height = 704;
+        plans = null;
         string testFile = JournalFile;
         Notebook.WriteLocal(testFile, new List<JournalPlan>());
         int taskCount = book.Items.Count;
@@ -562,6 +563,7 @@ partial class Main
         if (java.Tasks[1].Done != Entry.Day(now) || visible("写一个图书管理小程序") ||
             note.CaretIndex != 3 || note.Text != "正在写的内容" || !note.IsVisible)
             throw new Exception("Desktop toggling plan");
+        CheckPlanHistory(now, java, check);
         Go(0);
         Toggle(t);
         desktop.UpdateLayout();
@@ -576,6 +578,49 @@ partial class Main
         if (desktop.IsVisible || Notebook.Json().Deserialize<DeskOptions>(File.ReadAllText(DeskFile)).Visible)
             throw new Exception("Widget hide");
         Console.WriteLine("PASS desktop filter, both sync directions, tray, position, hide and journal caret");
+    }
+    void CheckPlanHistory(DateTime now, JournalPlan java, Action<string> deskCheck)
+    {
+        var order = menu.Children.OfType<Button>().Select(b => AutomationProperties.GetName(b));
+        if (String.Join(" ", order) != "清单 每日 日历 手记 完成")
+            throw new Exception("Bottom navigation order");
+        Action<FrameworkElement, string> press = (area, name) =>
+        {
+            UpdateLayout();
+            Nodes<Button>(area).First(b => AutomationProperties.GetName(b) == name)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+        };
+        press(menu, "日历");
+        if (page != 2) throw new Exception("Calendar navigation");
+        press(menu, "完成");
+        if (page != 3 || !progress.Text.Contains("3 条")) throw new Exception("Completion navigation");
+        string title = java.Tasks[2].Title;
+        deskCheck(title);
+        UpdateLayout();
+        if (!progress.Text.Contains("4 条") || Nodes<TextBlock>(rows).Count(b => b.Text == title) != 1)
+            throw new Exception("Live plan history");
+        press(pageRail, "按年查看");
+        if (!progress.Text.Contains("4 条")) throw new Exception("Year with plan tasks");
+        press(pageRail, now.ToString("M月") + "完成 4 项");
+        press(pageRail, now.ToString("M月d日") + "完成 4 项");
+        if (historyDay != now.Date || rows.Children.OfType<Grid>().Count(g => g.ContextMenu != null) != 4)
+            throw new Exception("Drill into plan completions");
+        press(rows, "返回全月");
+        var row = rows.Children.OfType<Grid>().Single(g => Nodes<TextBlock>(g).Any(n => n.Text == title));
+        press(row, "撤销完成");
+        desktop.UpdateLayout();
+        if (!progress.Text.Contains("3 条") || java.Tasks[2].Done != "" ||
+            !Nodes<TextBlock>(deskItems).Any(b => b.Text == title))
+            throw new Exception("Undo from completed list");
+        press(rows, "查看当天手记");
+        if (page != JournalPage || plan != java || journalDay != now.Date ||
+            !plan.Notes[Entry.Day(now)].Contains("正在写的内容"))
+            throw new Exception("History linked to wrong note");
+        press(menu, "完成");
+        if (Completions().Count() != 3 || book.Items.Count != 3)
+            throw new Exception("Plan completions duplicated or scheduled");
+        Console.WriteLine("PASS nav order, merged completions, monthly/yearly totals, chart drill, live desktop and undo");
     }
     public static void VisualTest(string path)
     {
@@ -684,11 +729,22 @@ partial class Main
             throw new Exception("plan input");
         book.Items.RemoveAt(book.Items.Count - 1);
         Console.WriteLine("PASS calendar selection, daily occurrences, leap day and adding to selected date");
+        var study = new JournalPlan { Title = "学习 Java" };
+        study.Tasks.Add(new PlanTask { Title = "用 HashMap 做索引", Done = Entry.Day(d) });
+        study.Tasks.Add(new PlanTask { Title = "写一个图书管理小程序", Done = Entry.Day(d.AddDays(-1)) });
+        study.Tasks.Add(new PlanTask { Title = "学习接口", Done = Entry.Day(d.AddMonths(-1)) });
+        study.Tasks.Add(new PlanTask { Title = "下个练习" });
+        study.Notes[Entry.Day(d)] = "正文不计入任务";
+        Notebook.WriteLocal(w.JournalFile, new List<JournalPlan> { study });
+        w.plans = null;
         w.page = 3;
         w.period = d.Date;
         w.ResetEditor();
         w.Draw(d);
         w.Shot("history");
+        if (w.Completions().Count(x => x.Step != null) != 3 ||
+            Nodes<TextBlock>(w.rows).Count(b => b.Text == study.Title) != 2)
+            throw new Exception("Pre-existing journal completions or month filtering");
         w.CheckTargets();
         int monthRows = w.rows.Children.Count;
         w.SetPeriod(d, true);

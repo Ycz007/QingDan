@@ -14,6 +14,7 @@ partial class Main
     Border input;
     int group = -1;
     int historyLimit = 50;
+    DateTime? historyDay;
     bool annual;
     DateTime period = DateTime.Today;
     static readonly string[] Accents = { blue, "#265ACC", "#2A5FA6", "#524BC0", "#286954" };
@@ -49,6 +50,7 @@ partial class Main
         if (index == 3 && page != 3)
         {
             period = DateTime.Today;
+            historyDay = null;
             historyLimit = 50;
         }
         Go(index);
@@ -308,22 +310,76 @@ partial class Main
         if (target.Year < 1900 || target.Year > 9998)
             return;
         annual = year;
+        historyDay = null;
         historyLimit = 50;
         period = target;
         scroll.ScrollToTop();
         Draw(DateTime.Now);
     }
+    void CompletedStep(JournalPlan owner, PlanTask step, DateTime day)
+    {
+        Action open = delegate
+        {
+            OpenSection(JournalPage);
+            if (page == JournalPage) ShowPlan(owner, day);
+        };
+        Action edit = delegate
+        {
+            OpenSection(JournalPage);
+            if (page != JournalPage) return;
+            owner.PendingEdit = step;
+            owner.PendingTask = step.Title;
+            ShowPlan(owner, day, true);
+            journalTool.Focus();
+            journalTool.SelectAll();
+        };
+        Border stub;
+        var card = TicketRow("#F1EFFF", true, delegate
+        {
+            string old = step.Done;
+            if (ChangePlans(() => step.Done = "", () => step.Done = old))
+                Draw(DateTime.Now);
+        }, true, out stub);
+        card.ContextMenu = EditMenu(edit, () => RemovePlanTask(owner, step), () => owner.Tasks.Contains(step));
+        var col = At(card, Stack(), 58, 0, 124);
+        col.VerticalAlignment = VerticalAlignment.Center;
+        var name = Txt(step.Title, 16, muted, true);
+        name.TextDecorations = TextDecorations.Strikethrough;
+        name.ToolTip = step.Title;
+        At(col, Btn(name, open, "Transparent", double.NaN, double.NaN, "查看当天手记"))
+            .HorizontalAlignment = HorizontalAlignment.Left;
+        var detail = At(col, new Grid(), 0, 6);
+        At(detail, I("journal", "#39715D", 16)).HorizontalAlignment = HorizontalAlignment.Left;
+        At(detail, Txt(owner.Title, 12.5, "#39715D"), 22).ToolTip = owner.Title;
+        stub.Child = Txt("已完成", 14, Accent, true);
+        Center((FrameworkElement)stub.Child);
+    }
+
+    // Derive history directly from each source so old records, edits and undo stay in sync.
+    class Completion
+    {
+        public DateTime Day;
+        public Entry Task;
+        public JournalPlan Owner;
+        public PlanTask Step;
+    }
+    IEnumerable<Completion> Completions()
+    {
+        foreach (var t in book.Items)
+            foreach (var key in t.Done)
+                yield return new Completion { Task = t, Day = DateTime.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture) };
+        if (!LoadPlans()) yield break;
+        foreach (var owner in plans)
+            foreach (var step in owner.Tasks.Where(s => s.Done != ""))
+                yield return new Completion { Owner = owner, Step = step,
+                    Day = DateTime.ParseExact(step.Done, "yyyy-MM-dd", CultureInfo.InvariantCulture) };
+    }
     void History(DateTime now)
     {
         var start = new DateTime(period.Year, annual ? 1 : period.Month, 1);
         var end = start.AddMonths(annual ? 12 : 1);
-        var data = book.Items
-                       .SelectMany(t => t.Done.Select(d => new {
-                           Task = t, Day = DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture)
-                       }))
-                       .Where(x => x.Day >= start && x.Day < end)
-                       .OrderByDescending(x => x.Day)
-                       .ToList();
+        var data = Completions().Where(x => x.Day >= start && x.Day < end)
+                                .OrderByDescending(x => x.Day).ToList();
         int count = data.Count;
         string label = annual ? start.ToString("yyyy年") : start.ToString("yyyy年M月");
         var p = RailBody();
@@ -358,13 +414,17 @@ partial class Main
         var info = Stack();
         box.Child = info;
         At(info, Txt(annual ? "全年完成" : "全月完成", 14, muted));
-        var total = At(info, Stack(true));
+        var totals = At(info, new Grid());
+        var total = At(totals, Stack(true));
         At(total, Number(count.ToString(), 42, "#252431"));
         At(total, Txt("项", 15, muted), 7, 15);
         var metrics = At(info, new Grid(), 0, 13);
-        int repeats = data.Count(z => z.Task.Daily);
-        string[] labels = { "每日任务", "单次任务", "有记录的天数" };
-        int[] values = { repeats, count - repeats, data.Select(z => z.Day).Distinct().Count() };
+        int repeats = data.Count(z => z.Task != null && z.Task.Daily);
+        int steps = data.Count(z => z.Step != null);
+        int days = data.Select(z => z.Day).Distinct().Count();
+        Right(At(totals, Txt("记录 " + days + " 天", 13, muted), 0, 15));
+        string[] labels = { "每日任务", "单次任务", "计划任务" };
+        int[] values = { repeats, count - repeats - steps, steps };
         for (int i = 0; i < 3; i++)
         {
             metrics.ColumnDefinitions.Add(new ColumnDefinition());
@@ -393,7 +453,8 @@ partial class Main
             graph.ColumnDefinitions.Add(new ColumnDefinition());
             int value = valuesByDate[j];
             var bar = At(graph,
-                         Box(value == 0     ? "#ECECF5"
+                         Box(!annual && historyDay == start.AddDays(index) ? "#34308F"
+                             : value == 0     ? "#ECECF5"
                              : value == max ? "#5654C6"
                                             : "#ACAEEF",
                              3),
@@ -406,10 +467,17 @@ partial class Main
                                       delegate {
                                           if (annual)
                                               SetPeriod(target, false);
-                                          else
+                                          else if (value == 0)
                                           {
                                               selected = target;
                                               Go(0);
+                                          }
+                                          else
+                                          {
+                                              historyDay = historyDay == target ? (DateTime?)null : target;
+                                              historyLimit = 50;
+                                              scroll.ScrollToTop();
+                                              Draw(DateTime.Now);
                                           }
                                       },
                                       "Transparent", double.NaN, double.NaN,
@@ -422,6 +490,19 @@ partial class Main
         Right(At(axis, Txt(annual ? "12月" : n + "日", 11, muted)));
         heading.Text = "已完成";
         progress.Text = label + "   ·   " + count + " 条";
+        if (plans == null)
+            At(rows, Txt("手记暂时无法读取，仅显示清单任务。", 13, red), 12, 0, 0, 10);
+        if (historyDay.HasValue)
+        {
+            var target = historyDay.Value;
+            data = data.Where(x => x.Day == target).ToList();
+            progress.Text = target.ToString("M月d日") + "   ·   " + data.Count + " 条";
+            var links = At(rows, new Grid(), 10, 0, 20, 5);
+            At(links, Btn("返回全月", () => SetPeriod(period, false), white, 86, 32, "返回全月"))
+                .HorizontalAlignment = HorizontalAlignment.Left;
+            Right(At(links, Btn("打开当天清单", () => { selected = target; Go(0); }, white, 110, 32, "打开当天清单")));
+            if (data.Count == 0) At(rows, Txt("这天没有完成记录", 14, muted), 12, 12);
+        }
         DateTime last = DateTime.MinValue;
         foreach (var x in data.Take(historyLimit))
         {
@@ -431,7 +512,8 @@ partial class Main
                 At(rows, Txt(last == now.Date ? "今天" : last.ToString("M月d日   ddd", zh), 14, "#595671", true),
                    11, 9, 0, 10);
             }
-            Row(x.Task, now, Entry.Day(x.Day));
+            if (x.Step != null) CompletedStep(x.Owner, x.Step, x.Day);
+            else Row(x.Task, now, Entry.Day(x.Day));
         }
         if (data.Count > historyLimit)
         {

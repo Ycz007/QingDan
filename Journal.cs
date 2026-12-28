@@ -48,6 +48,11 @@ partial class Main
     Button journalTasksTab;
     void SyncJournal(JournalPlan changed)
     {
+        if (page == 3)
+        {
+            Draw(DateTime.Now);
+            return;
+        }
         if (page != JournalPage) return;
         pageRail.Children.Clear();
         DrawShelf();
@@ -489,6 +494,25 @@ partial class Main
             }, white, 140, 34), 0, 10));
     }
 
+    void RemovePlanTask(JournalPlan current, PlanTask task)
+    {
+        ConfirmRemoval("删除计划任务？", task.Title, "手记正文会保留。此操作无法撤销。",
+            delegate
+            {
+                int index = current.Tasks.IndexOf(task);
+                return ChangePlans(() => current.Tasks.RemoveAt(index), () => current.Tasks.Insert(index, task));
+            }, delegate
+            {
+                if (current.PendingEdit == task)
+                {
+                    current.PendingEdit = null;
+                    current.PendingTask = "";
+                }
+                if (page == JournalPage) DrawJournal();
+                else Draw(DateTime.Now);
+            });
+    }
+
     void PlanTasks(StackPanel paper)
     {
         var current = plan;
@@ -566,20 +590,7 @@ partial class Main
                 field.Focus();
                 field.SelectAll();
             };
-            Action remove = () => ConfirmRemoval("删除计划任务？", task.Title, "手记正文会保留。此操作无法撤销。",
-                delegate
-                {
-                    int index = current.Tasks.IndexOf(task);
-                    return ChangePlans(() => current.Tasks.RemoveAt(index), () => current.Tasks.Insert(index, task));
-                }, delegate
-                {
-                    if (current.PendingEdit == task)
-                    {
-                        current.PendingEdit = null;
-                        current.PendingTask = "";
-                    }
-                    DrawJournal();
-                });
+            Action remove = () => RemovePlanTask(current, task);
             var name = Txt(task.Title, 15, done ? muted : ink);
             if (done)
             {
