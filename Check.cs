@@ -412,6 +412,7 @@ partial class Main
             File.ReadAllText(file).Contains("小王子"))
             throw new Exception("Journal persistence");
         Console.WriteLine("PASS journal creation, backfill, calendar, per-day edits, restart and task isolation");
+        CheckNoteRemoval(press, note, today);
         PlanName(plan);
         journalTool.Text = "Java 笔记";
         press("保存名称");
@@ -438,6 +439,57 @@ partial class Main
         if (plans.Count != 1 || !note().Text.Contains("狐狸")) throw new Exception("Plan deletion");
         press("清单");
         Console.WriteLine("PASS plan task completion, undo, rename, delete and preserving other plans");
+    }
+    void CheckNoteRemoval(Action<string> press, Func<TextBox> note, DateTime today)
+    {
+        string key = Entry.Day(today), yesterday = Entry.Day(today.AddDays(-1));
+        Func<string, Button> link = day => Nodes<Button>(journalHost)
+            .Single(b => AutomationProperties.GetName(b) == day);
+        Action<ContextMenu> remove = menu => menu.Items.OfType<MenuItem>()
+            .Single(b => AutomationProperties.GetName(b) == "删除这篇手记")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var active = note();
+        var actions = active.ContextMenu;
+        actions.PlacementTarget = active;
+        actions.IsOpen = true;
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        File.WriteAllBytes("work/note-menu.png", Render(actions, (int)actions.ActualWidth, (int)actions.ActualHeight));
+        actions.IsOpen = false;
+        if (!actions.Items.OfType<MenuItem>().Any(x => x.Command == ApplicationCommands.Copy))
+            throw new Exception("Note menu lost editing controls");
+        remove(link(yesterday).ContextMenu);
+        Shot("note-remove", 800, 560);
+        if (!Nodes<TextBlock>(modal).Any(t => t.Text.Contains(plan.Title) &&
+                 t.Text.Contains(today.AddDays(-1).ToString("yyyy年M月d日", zh))))
+            throw new Exception("Wrong deletion target");
+        press("取消删除");
+        if (!plan.Notes.ContainsKey(yesterday)) throw new Exception("Cancelled note removal");
+        active.Text += "未保存的内容";
+        active.CaretIndex = 3;
+        remove(link(yesterday).ContextMenu);
+        press("确认删除");
+        if (plan.Notes.ContainsKey(yesterday) || note() != active || active.CaretIndex != 3 ||
+            !active.Text.EndsWith("未保存的内容") || planCount.Text != "2 篇手记")
+            throw new Exception("Deleting history affected the open entry");
+        active.Text += "新的修改";
+        remove(active.ContextMenu);
+        press("确认删除");
+        if (note().Text != "" || plan.Notes.ContainsKey(key) || noteDirty ||
+            planCount.Text != "1 篇手记" || plan.Tasks[0].Done != key || plan.CountText() != "1/3")
+            throw new Exception("Deleting current entry changed tasks or autosave state");
+        press("前一天");
+        if (link(key).ContextMenu != null) throw new Exception("Offered to delete a task-only date");
+        note().Text = "补写";
+        var card = Nodes<Border>(journalHost).First(b => b.ContextMenu != null);
+        remove(card.ContextMenu);
+        press("确认删除");
+        press("清单");
+        plans = null;
+        press("手记");
+        if (plan.Notes.Count != 1 || !plan.Notes.ContainsKey(Entry.Day(today.AddDays(-2))) ||
+            plan.Tasks[0].Done != key || !plans[1].Notes.ContainsKey(key))
+            throw new Exception("Single note removal did not persist independently");
+        Console.WriteLine("PASS single note menu, cancel, autosave, other dates, plan isolation and completed tasks");
     }
     void FavoriteTest()
     {

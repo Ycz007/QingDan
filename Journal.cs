@@ -366,6 +366,49 @@ partial class Main
         }
     }
 
+    ContextMenu NoteMenu(JournalPlan owner, string key, Action refresh, TextBox editor = null)
+    {
+        var actions = new ContextMenu { Style = (Style)FindResource("TaskActions") };
+        if (editor != null)
+        {
+            // A custom TextBox menu replaces the built-in editing commands.
+            Action<string, RoutedUICommand> add = (label, command) =>
+            {
+                var item = new MenuItem { Header = Txt(label, 14, ink), Command = command,
+                                          CommandTarget = editor, Background = C(ActiveFill) };
+                AutomationProperties.SetName(item, label);
+                actions.Items.Add(item);
+            };
+            add("撤销", ApplicationCommands.Undo);
+            add("剪切", ApplicationCommands.Cut);
+            add("复制", ApplicationCommands.Copy);
+            add("粘贴", ApplicationCommands.Paste);
+            add("全选", ApplicationCommands.SelectAll);
+            actions.Items.Add(new Separator { Style = new Style(typeof(Separator)), Margin = new Thickness(8, 3, 8, 3) });
+        }
+        var delete = new MenuItem { Header = Label("trash", "删除这篇手记", red), Background = C("#FCEDE9") };
+        AutomationProperties.SetName(delete, "删除这篇手记");
+        delete.Click += delegate
+        {
+            if (modal != null || page != JournalPage || plan != owner || !owner.Notes.ContainsKey(key))
+                return;
+            var date = DateTime.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            ConfirmRemoval("删除这篇手记？", owner.Title + " · " + date.ToString("yyyy年M月d日", zh),
+                "只删除当天的正文，保留计划、任务和完成记录。\n此操作无法撤销。", delegate
+                {
+                    string original;
+                    if (!owner.Notes.TryGetValue(key, out original)) return true;
+                    return ChangePlans(() => owner.Notes.Remove(key), () => owner.Notes[key] = original);
+                }, delegate
+                {
+                    planCount.Text = owner.Notes.Count + " 篇手记";
+                    refresh();
+                });
+        };
+        actions.Items.Add(delete);
+        return actions;
+    }
+
     void WritePage(StackPanel paper)
     {
         var current = plan;
@@ -440,6 +483,22 @@ partial class Main
         var length = At(foot, Txt(note.Text.Trim().Length + " 字", 12, muted));
         saveState = At(foot, Txt(text == null ? "自动保存" : "已保存", 12, muted));
         Right(saveState);
+        Action refresh = delegate
+        {
+            paper.Children.Clear();
+            WritePage(paper);
+        };
+        Action updateMenus = delegate
+        {
+            bool exists = current.Notes.ContainsKey(key);
+            if (exists == (card.ContextMenu != null)) return;
+            card.ContextMenu = exists ? NoteMenu(current, key, refresh) : null;
+            if (exists)
+                note.ContextMenu = NoteMenu(current, key, refresh, note);
+            else
+                note.ClearValue(ContextMenuProperty);
+        };
+        updateMenus();
         note.TextChanged += delegate
         {
             bool blank = String.IsNullOrWhiteSpace(note.Text);
@@ -447,6 +506,7 @@ partial class Main
                 current.Notes.Remove(key);
             else
                 current.Notes[key] = note.Text;
+            updateMenus();
             planCount.Text = current.Notes.Count + " 篇手记";
             placeholder.Visibility = note.Text == "" ? Visibility.Visible : Visibility.Collapsed;
             length.Text = note.Text.Trim().Length + " 字";
@@ -455,10 +515,22 @@ partial class Main
             journalTimer.Stop();
             journalTimer.Start();
         };
+        WriteNoteHistory(At(paper, Stack()), current, key, (ScrollViewer)paper.Parent);
+    }
+
+    void WriteNoteHistory(StackPanel history, JournalPlan current, string key, ScrollViewer view)
+    {
+        var today = DateTime.Today;
         var days = current.Days().Where(k => k != key).ToList();
         if (days.Count == 0)
             return;
-        At(paper, Txt(journalDay == today ? "往日手记" : "其他日期", 15, "#566E63", true), 14, 11, 20, 6);
+        // Keep the open editor, selection and undo history intact when another day is removed.
+        Action refresh = delegate
+        {
+            history.Children.Clear();
+            WriteNoteHistory(history, current, key, view);
+        };
+        At(history, Txt(journalDay == today ? "往日手记" : "其他日期", 15, "#566E63", true), 14, 11, 20, 6);
         foreach (var day in days.Take(historySize))
         {
             var date = DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -477,19 +549,19 @@ partial class Main
             if (tasks.Count > 0)
                 At(summary, Txt("完成  " + String.Join("、", tasks), 13, Accent), 0, 4);
             Right(At(row, I("right", "#9BABA0", 17), 0, 0, 5));
-            var link = At(paper, Btn(row, () => ShowPlan(current, date), "Transparent", double.NaN, 66, day), 10, 0, 20);
+            var link = At(history, Btn(row, () => ShowPlan(current, date), "Transparent", double.NaN, 66, day), 10, 0, 20);
+            if (entry != null)
+                link.ContextMenu = NoteMenu(current, day, refresh);
             link.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            At(paper, Box("#E2E7E1", 0), 16, 0, 24).Height = 1;
+            At(history, Box("#E2E7E1", 0), 16, 0, 24).Height = 1;
         }
         if (days.Count > historySize)
-            Center(At(paper, Btn("更早的记录", delegate
+            Center(At(history, Btn("更早的记录", delegate
             {
                 if (!SaveNote(true)) return;
-                var view = (ScrollViewer)paper.Parent;
                 var offset = view.VerticalOffset;
                 historySize += 30;
-                paper.Children.Clear();
-                WritePage(paper);
+                refresh();
                 view.ScrollToVerticalOffset(offset);
             }, white, 140, 34), 0, 10));
     }

@@ -53,6 +53,9 @@
       <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
      </Border>
      <ControlTemplate.Triggers>
+      <Trigger Property="IsEnabled" Value="False">
+       <Setter TargetName="item" Property="Opacity" Value=".4"/>
+      </Trigger>
       <Trigger Property="IsHighlighted" Value="True">
        <Setter TargetName="item" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
       </Trigger>
