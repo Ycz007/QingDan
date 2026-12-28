@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.4.2.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.4.2.0")]
+[assembly:System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.5.0.0")]
 
 partial class Main : Window
 {
@@ -490,7 +490,8 @@ partial class Main : Window
             // Shade the whole stub, but keep blank space outside the edit button.
             var shade = new Border { CornerRadius = stub.CornerRadius };
             stub.Child = shade;
-            var adjust = Btn(tail, () => Edit(t), "Transparent", double.NaN, double.NaN, "修改提醒间隔");
+            var adjust = Btn(tail, () => Edit(t), "Transparent", double.NaN, double.NaN,
+                             t.FixedDaily ? "修改提醒时间" : "修改提醒间隔");
             adjust.Style = (Style)FindResource("ReminderTime");
             Center(adjust);
             shade.Child = adjust;

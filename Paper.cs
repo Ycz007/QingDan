@@ -230,14 +230,16 @@ partial class Main
         title.ToolTip = title.Text;
         string detail = spot == null
                             ? selected.ToString("M月d日  ddd", zh)
-                            : (spot.Daily ? "每天 " : "") + spot.Begins(focus).ToString("HH:mm") + " 开始";
+                            : (spot.Daily ? "每天 " : "") + spot.Begins(focus).ToString("HH:mm") +
+                                  (spot.FixedDaily ? " 提醒" : " 开始");
         Center(At(stack, Txt(detail, 14, muted), 0, 9));
         var foot = At(ticketFace, Stack(), 0, 201);
         bool ring = spot != null && spot.Remind && gap >= 0;
         var num = ring ? spot.Next(focus).ToString("HH:mm") : list.Count(t => IsDone(t, now)) + " / " + list.Count;
         if (ring)
             Center(At(foot,
-                      Btn(Number(num, 39), openTicket, "Transparent", double.NaN, double.NaN, "修改提醒间隔"), 0,
+                      Btn(Number(num, 39), openTicket, "Transparent", double.NaN, double.NaN,
+                          spot.FixedDaily ? "修改提醒时间" : "修改提醒间隔"), 0,
                       2));
         else
             Center(At(foot, Number(num, 39), 0, 2));

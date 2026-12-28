@@ -21,7 +21,7 @@ public class Entry
 {
     public EditorBuffer Pending;
     public string Title = "", Note = "";
-    public bool Daily, Remind = true;
+    public bool Daily, Remind = true, FixedDaily;
     public int Minute;
     // Existing notebooks do not have this field. They retain the original hourly cadence.
     public int IntervalMinutes = 60;
@@ -33,6 +33,8 @@ public class Entry
     {
         if (!Remind)
             return "不提醒";
+        if (FixedDaily)
+            return "定点提醒";
         if (IntervalMinutes == 60)
             return "每小时";
         if (IntervalMinutes % 60 == 0)
@@ -49,13 +51,14 @@ public class Entry
     {
         return DateTime.ParseExact(Start, "yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
-    // Each daily occurrence lasts until the next scheduled start, including after midnight.
+    // Fixed reminders belong to the calendar day, even when checked off before the alarm.
+    // Interval schedules retain their start-to-start cycle across midnight.
     public DateTime Begins(DateTime now)
     {
         if (!Daily || now.Date <= Since())
             return Since().AddMinutes(Minute);
         DateTime start = now.Date.AddMinutes(Minute);
-        return start > now ? start.AddDays(-1) : start;
+        return !FixedDaily && start > now ? start.AddDays(-1) : start;
     }
     public string Cycle(DateTime now)
     {
@@ -81,12 +84,26 @@ public class Entry
         else
             Done.Add(Cycle(now));
     }
-    // Collapse missed intervals to the most recent scheduled time.
+    public void CarryLastFrom(Entry previous)
+    {
+        if (previous.FixedDaily != FixedDaily) return;
+        // Moving an already delivered alarm to a later time must not notify twice today.
+        if (FixedDaily || (previous.Minute == Minute && previous.Start == Start && previous.Daily == Daily))
+            Last = previous.Last;
+    }
+    bool FixedSlotOpen(DateTime start, DateTime now)
+    {
+        return now < start.AddMinutes(1) && String.CompareOrdinal(Last, Key(start.Date)) < 0;
+    }
+    // Collapse missed intervals to the most recent scheduled time. A fixed alarm
+    // only fires within the chosen minute, never as an interval catch-up.
     public DateTime? Due(DateTime now)
     {
         if (!Remind || Finished(now))
             return null;
         DateTime start = Begins(now);
+        if (FixedDaily)
+            return now >= start && FixedSlotOpen(start, now) ? start : (DateTime?)null;
         long n = (now - start).Ticks / (TimeSpan.TicksPerMinute * IntervalMinutes);
         if (n < 1)
             return null;
@@ -100,6 +117,8 @@ public class Entry
     public DateTime Next(DateTime now)
     {
         var start = Begins(now);
+        if (FixedDaily)
+            return FixedSlotOpen(start, now) && !Finished(now) ? start : start.AddDays(1);
         long n = Math.Max(1L, 1L + (now - start).Ticks / (TimeSpan.TicksPerMinute * IntervalMinutes));
         var result = Due(now) ?? start.AddMinutes(n * IntervalMinutes);
         // The new daily cycle starts at the configured time, even for intervals like 47 minutes.
@@ -140,6 +159,8 @@ public class Notebook
                 throw new InvalidDataException();
             if (!Entry.ValidInterval(e.IntervalMinutes, e.Daily))
                 e.IntervalMinutes = 60;
+            if (!e.Daily || !e.Remind)
+                e.FixedDaily = false;
             e.Since();
         }
         return data;

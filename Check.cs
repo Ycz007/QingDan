@@ -19,9 +19,37 @@ class Check
             throw new Exception(what);
         Console.WriteLine("PASS " + what);
     }
+    static void FixedReminderTests()
+    {
+        var alarm = new DateTime(2026, 4, 15, 18, 0, 0);
+        var item = new Entry { Title = "每日总结", Start = Entry.Day(alarm.AddDays(-2)),
+                               Minute = 18 * 60, Daily = true, FixedDaily = true };
+        Expect(item.Due(alarm.AddSeconds(-1)) == null && item.Next(alarm.AddHours(-8)) == alarm,
+               "fixed time shown before 18:00");
+        Expect(item.Due(alarm) == alarm && item.Due(alarm.AddSeconds(59)) == alarm,
+               "fixed time fires inside chosen minute");
+        Expect(item.Due(alarm.AddMinutes(1)) == null && item.Next(alarm.AddHours(1)) == alarm.AddDays(1),
+               "no late catch-up or repeated interval");
+        item.Toggle(alarm.AddHours(-2));
+        Expect(item.Done.Single() == Entry.Day(alarm) && item.Due(alarm) == null &&
+               item.Next(alarm.AddHours(-1)) == alarm.AddDays(1), "early check belongs to today");
+        Expect(!item.Finished(alarm.Date.AddDays(1)) && item.Due(alarm.AddDays(1)) == alarm.AddDays(1),
+               "fixed check resets at midnight");
+        item.Toggle(alarm.AddHours(-1));
+        item.Last = Entry.Key(alarm);
+        Expect(item.Due(alarm.AddSeconds(10)) == null && item.Next(alarm) == alarm.AddDays(1),
+               "fixed once per day");
+        var later = new Entry { Daily = true, FixedDaily = true, Start = item.Start, Minute = 1200 };
+        later.CarryLastFrom(item);
+        Expect(later.Due(alarm.AddHours(2)) == null, "editing a fired alarm does not resend today");
+        var midnight = new Entry { Daily = true, FixedDaily = true, Start = Entry.Day(alarm.AddDays(1)) };
+        Expect(midnight.Next(alarm) == alarm.Date.AddDays(1) && midnight.Due(alarm.Date) == null &&
+               midnight.Due(alarm.Date.AddDays(1)) == alarm.Date.AddDays(1), "first day and midnight");
+    }
     [STAThread]
     public static void Main()
     {
+        FixedReminderTests();
         var now = new DateTime(2026, 4, 15, 9, 0, 0);
         var start = now.AddHours(8).AddMinutes(47);
         var half =
@@ -674,6 +702,58 @@ partial class Main
             throw new Exception("Plan completions duplicated or scheduled");
         Console.WriteLine("PASS nav order, merged completions, monthly/yearly totals, chart drill, live desktop and undo");
     }
+    void CheckFixedEditor()
+    {
+        var alarm = DateTime.Today.AddHours(18);
+        Width = 800;
+        Height = 560;
+        selected = alarm.Date;
+        Go(0);
+        draft.Text = "下班前整理今日笔记";
+        ClickEditor("设置提醒");
+        ClickEditor("每天定点");
+        Func<TextBox> time = () => Nodes<TextBox>(editorHost).Single(b => AutomationProperties.GetName(b) == "开始时间");
+        time().Text = "18:00";
+        FoldEditor();
+        ClickEditor("继续草稿");
+        if (time().Text != "18:00" || !book.Pending.Daily || book.Pending.Mode != 4)
+            throw new Exception("Lost fixed schedule draft");
+        ClickEditor("添加任务");
+        var fixedTask = book.Items.Single();
+        if (!fixedTask.FixedDaily || !fixedTask.Remind || !fixedTask.Daily || fixedTask.Minute != 1080)
+            throw new Exception("Fixed mode did not save");
+        var hourly = new Entry { Title = "整理项目资料", Start = fixedTask.Start, Minute = 17 * 60 };
+        book.Items.Add(hourly);
+        var preview = alarm.AddMinutes(-35);
+        Draw(preview);
+        Edit(fixedTask, true, preview);
+        Shot("fixed-small", 800, 560);
+        if (!Nodes<TextBlock>(editorHost).Any(b => b.Text.Contains("18:00") && b.Text.Contains("每天一次")))
+            throw new Exception("Wrong fixed reminder preview");
+        ClickEditor("自定义");
+        var minutes = Nodes<TextBox>(editorHost).Single(b => AutomationProperties.GetName(b) == "自定义提醒分钟数");
+        if (minutes.TranslatePoint(new Point(minutes.ActualWidth, 0), editorHost).X + 35 > editorHost.ActualWidth)
+            throw new Exception("Custom minutes do not fit");
+        ClickEditor("每天定点");
+        Width = 960;
+        Height = 704;
+        Shot("fixed", 960, 704);
+        ClickEditor("保存任务");
+        Tick(alarm.AddSeconds(-1));
+        Tick(alarm.AddSeconds(2));
+        var restored = Notebook.Load(file).Items;
+        if (!restored[0].FixedDaily || restored[0].Last != Entry.Key(alarm) ||
+            restored[0].Due(alarm.AddSeconds(15)) != null || restored[1].Last != Entry.Key(alarm) ||
+            restored[1].Due(alarm.AddHours(1)) == null || restored[0].Due(alarm.AddHours(1)) != null)
+            throw new Exception("Mixed reminders on restart");
+        Edit(book.Items[0]);
+        ClickEditor("30 分钟");
+        ClickEditor("保存任务");
+        if (book.Items[0].FixedDaily || book.Items[0].Due(alarm.AddMinutes(30)) == null)
+            throw new Exception("Switch back to interval");
+        book.Items.Clear();
+        Console.WriteLine("PASS fixed draft, compact editor, preview, restart, mixed daily and interval reminders");
+    }
     public static void VisualTest(string path)
     {
         Styles();
@@ -845,7 +925,7 @@ partial class Main
         Console.WriteLine("PASS inline editor and saved completion");
         w.Go(0);
         w.draft.Text = "间隔设置";
-        w.ClickEditor("设置提醒间隔");
+        w.ClickEditor("设置提醒");
         w.ClickEditor("30 分钟");
         w.ClickEditor("添加任务");
         if (Notebook.Load(path).Items.Last().IntervalMinutes != 30)
@@ -899,7 +979,7 @@ partial class Main
         if (book.Items.Last().IntervalMinutes != 30 || book.Items.Last().Pending != null)
             throw new Exception("Saving resumed draft failed");
         w.draft.Text = "准备新建的任务";
-        w.ClickEditor("设置提醒间隔");
+        w.ClickEditor("设置提醒");
         w.ClickEditor("自定义");
         Nodes<TextBox>(w.editorHost).First(b => AutomationProperties.GetName(b) == "自定义提醒分钟数").Text = "29";
         int number = book.Items.Count;
@@ -939,6 +1019,7 @@ partial class Main
         w.FavoriteTest();
         w.DesktopTest();
         book.Items.Clear();
+        w.CheckFixedEditor();
         var example = new Entry { Title = "测试时钟", Minute = 9 * 60, Start = Entry.Day(d), Daily = true };
         book.Items.Add(example);
         w.Tick(d);

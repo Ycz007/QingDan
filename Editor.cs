@@ -216,12 +216,15 @@ partial class Main
         AutomationProperties.SetName(time, "开始时间");
         bool daily = fresh ? page == 1 : t.Daily, remind = fresh || t.Remind;
         int interval = fresh ? 60 : t.IntervalMinutes;
-        int mode = !remind ? 0 : interval == 30 ? 1 : interval == 60 ? 2 : 3;
+        // Codes 0–3 are also stored in existing editor drafts.
+        const int fixedDailyMode = 4;
+        int mode = !remind ? 0 : !fresh && t.FixedDaily ? fixedDailyMode :
+                   interval == 30 ? 1 : interval == 60 ? 2 : 3;
         var minutes =
             PlainText(interval != 30 && interval != 60 ? interval.ToString() : "", 5, 14, "自定义提醒分钟数");
         Func<int?> readInterval = delegate
         {
-            if (mode == 0)
+            if (mode == 0 || mode == fixedDailyMode)
                 return Entry.ValidInterval(interval, daily) ? interval : 60;
             if (mode == 1)
                 return 30;
@@ -306,6 +309,7 @@ partial class Main
             }
             var entry = new Entry { Title = title.Text.Trim(),
                                     IntervalMinutes = setting.Value,
+                                    FixedDaily = mode == fixedDailyMode,
                                     Note = note.Text.Trim(),
                                     Daily = daily,
                                     Remind = remind,
@@ -324,8 +328,7 @@ partial class Main
                         return;
                     entry.Done.Clear();
                 }
-                if (t.Minute == entry.Minute && t.Start == entry.Start && t.Daily == entry.Daily)
-                    entry.Last = t.Last;
+                entry.CarryLastFrom(t);
                 book.Items[index] = entry;
             }
             else
@@ -399,7 +402,8 @@ partial class Main
         var options = At(editor, Stack(), 2, 0, 2, 0);
         options.Visibility = (!fresh || resume) ? Visibility.Visible : Visibility.Collapsed;
         var schedule = At(options, Stack(true), 0, 1, 0, 9);
-        At(schedule, Txt("开始", 13, muted, true)).Width = 49;
+        var startLabel = At(schedule, Txt("开始", 13, muted, true));
+        startLabel.Width = 49;
         picker.Width = 131;
         time.Width = 66;
         time.TextAlignment = TextAlignment.Center;
@@ -416,7 +420,7 @@ partial class Main
         var choices = Stack(true);
         segment.Child = choices;
         var custom = At(intervals, Box("#FCFCFC", 8), 8);
-        custom.Width = 95;
+        custom.Width = 90;
         custom.Height = 34;
         custom.BorderBrush = C("#D8D4CF");
         custom.BorderThickness = new Thickness(1);
@@ -474,23 +478,25 @@ partial class Main
             if (!timeChosen)
                 tm = clock;
             var test = new Entry { Minute = tm.Hour * 60 + tm.Minute, Daily = daily,
+                                   FixedDaily = mode == fixedDailyMode,
                                    Start = Entry.Day(picker.SelectedDate.Value), IntervalMinutes = n.Value };
-            if (!fresh && test.Start == t.Start && test.Minute == t.Minute && daily == t.Daily)
+            if (!fresh)
             {
-                test.Last = t.Last;
-                if (t.Finished(clock))
+                test.CarryLastFrom(t);
+                if (daily == t.Daily && (test.Start == t.Start || test.Since() <= clock.Date))
+                    test.Done = t.Done;
+                if (test.Finished(clock))
                 {
-                    hint.Text = daily ? "本轮已完成" : "已完成，提醒已停止";
+                    hint.Text = test.FixedDaily ? "今天已完成，明天再提醒" :
+                                daily ? "本轮已完成" : "已完成，提醒已停止";
                     return;
                 }
             }
             var due = test.Next(clock);
-            hint.Text = due <= clock ? "已到提醒时间"
-                                     : "下次提醒  " +
-                                           (due.Date == clock.Date              ? ""
-                                            : due.Date == clock.Date.AddDays(1) ? "明天 "
-                                                                                : due.ToString("M/d ")) +
-                                           due.ToString("HH:mm");
+            string day = due.Date == clock.Date ? (test.FixedDaily ? "今天 " : "")
+                         : due.Date == clock.Date.AddDays(1) ? "明天 " : due.ToString("M/d ");
+            hint.Text = (due <= clock ? "已到提醒时间" : "下次提醒  " + day + due.ToString("HH:mm")) +
+                        (test.FixedDaily ? "  ·  每天一次" : "");
         };
         Action updateFoot = delegate
         {
@@ -538,7 +544,7 @@ partial class Main
                        title.Focus();
                    }, "Transparent", 33, 34, "设置重复"));
                 At(tools, Btn(I(remind ? "bell" : "off", remind ? Accent : muted, 18), showOptions, "Transparent",
-                              33, 34, "设置提醒间隔"));
+                              33, 34, "设置提醒"));
                 At(tools, Btn(I("note", muted, 18), showNote, "Transparent", 33, 34, "备注"));
             }
             else
@@ -556,19 +562,37 @@ partial class Main
                 bool every = i == 1;
                 At(repeats, Option(every ? "每天" : "单次", daily == every, 63, delegate {
                        daily = every;
+                       if (!daily && mode == fixedDailyMode)
+                       {
+                           mode = 0;
+                           remind = false;
+                       }
                        state();
                    }));
             }
-            string[] modes = { "关闭", "30 分钟", "1 小时", "自定义" };
-            int[] widths = { 46, 64, 59, 62 };
+            startLabel.Text = mode == fixedDailyMode ? "时间" : "开始";
+            time.ToolTip = mode == fixedDailyMode ? "每天在这个时间提醒一次" : "开始时间";
+            time.Foreground = C(mode == fixedDailyMode ? Accent : ink);
+            string[] modes = { "关闭", "30 分钟", "1 小时", "自定义", "每天定点" };
+            int[] widths = mode == 3 ? new[] { 40, 52, 46, 52, 64 } : new[] { 46, 64, 59, 62, 76 };
             for (int i = 0; i < modes.Length; i++)
             {
                 int choice = i;
                 At(choices, Option(modes[i], mode == i, widths[i], delegate {
                        mode = choice;
                        remind = choice != 0;
+                       if (mode == fixedDailyMode)
+                       {
+                           daily = true;
+                           timeChosen = true;
+                       }
                        state();
-                       if (mode == 3)
+                       if (mode == fixedDailyMode)
+                       {
+                           time.Focus();
+                           time.SelectAll();
+                       }
+                       else if (mode == 3)
                        {
                            minutes.Focus();
                            minutes.SelectAll();
