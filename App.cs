@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.3.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.4.0.0")]
 
 partial class Main : Window
 {
@@ -78,6 +78,7 @@ partial class Main : Window
             };
             win.Loaded += delegate
             {
+                win.StartDesktop();
                 clock.Start();
                 win.Tick(DateTime.Now);
             };
@@ -206,7 +207,7 @@ partial class Main : Window
         Center(dock);
         dock.Child = menu;
         Shadow(dock, 5, 19, .09);
-        var drag = At(root, new Border { Background = Brushes.Transparent, Height = 29 }, 4, 4, 124);
+        var drag = At(root, new Border { Background = Brushes.Transparent, Height = 29 }, 4, 4, 201);
         drag.VerticalAlignment = VerticalAlignment.Top;
         drag.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
         {
@@ -218,10 +219,19 @@ partial class Main : Window
         var buttons = At(root, Stack(true), 0, 5, 6);
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
         buttons.VerticalAlignment = VerticalAlignment.Top;
+        At(buttons, Btn(I("bookmark", ink, 17), Favorites, "Transparent", 36, 29, "收藏"));
+        desktopButton = At(buttons, Btn(I("desktop", ink, 17), ToggleDesktop, "Transparent", 36, 29, "桌面清单"));
+        At(buttons, Box("#25000000", 0), 4, 7, 4, 7).Width = 1;
         At(buttons,
            Btn(I("min", ink, 17), () => WindowState = WindowState.Minimized, "Transparent", 38, 29, "最小化"));
         At(buttons, Btn(I("max", ink, 16), Maximize, "Transparent", 38, 29, "最大化 / 还原"));
         At(buttons, Btn(I("close", ink, 18), Close, "Transparent", 38, 29, "收起到托盘"));
+        Closed += delegate
+        {
+            if (desktop != null)
+                desktop.Close();
+            ClearCopiedPassword();
+        };
         Draw(DateTime.Now);
     }
     void Maximize()
@@ -242,6 +252,9 @@ partial class Main : Window
                                       Text = "晴单 · 双击打开", Visible = true };
         var m = new Forms.ContextMenuStrip();
         m.Items.Add("打开晴单", null, delegate { Restore(); });
+        desktopToggle = new Forms.ToolStripMenuItem("桌面清单", null, delegate { ToggleDesktop(); });
+        m.Items.Add(desktopToggle);
+        m.Items.Add("收藏", null, delegate { Restore(); Favorites(); });
         m.Items.Add("新建任务", null, delegate {
             Restore();
             Dismiss();
@@ -313,6 +326,7 @@ partial class Main : Window
     }
     void Draw(DateTime now)
     {
+        RefreshDesk(now);
         var today = book.Items.Where(t => ForDate(t, now)).ToList();
         var daily = book.Items.Where(t => t.Daily).ToList();
         var future = book.Items.Where(t => t.Since() > now.Date).ToList();
@@ -493,7 +507,10 @@ partial class Main : Window
         e.Toggle(DateTime.Now);
         if (!Save())
             e.Done = old;
-        Draw(DateTime.Now);
+        if (page == JournalPage)
+            RefreshDesk(DateTime.Now);
+        else
+            Draw(DateTime.Now);
     }
     bool Save()
     {
@@ -510,6 +527,7 @@ partial class Main : Window
     }
     async void Tick(DateTime now)
     {
+        CheckDesktop();
         if (page == JournalPage && refreshJournalDate != null && lastTick.Date != now.Date)
             refreshJournalDate(now.Date);
         if (lastTick != default(DateTime) && selected == lastTick.Date && now.Date != lastTick.Date)
@@ -536,6 +554,8 @@ partial class Main : Window
             lastTick = now;
             if (page != JournalPage)
                 Draw(now);
+            else
+                RefreshDesk(now);
         }
         if (due.Count > 0 && book.ProtectedToken != "")
         {

@@ -99,6 +99,14 @@ partial class Main : Window
         { "close", "M6,6 L18,18 M6,18 L18,6" },
         { "min", "M5,12 H19" },
         { "max", "M5,5 H19 V19 H5 Z" },
+        { "desktop", "M4,4 H20 Q22,4 22,6 V16 Q22,17 20,17 H4 Q2,17 2,16 V6 Q2,4 4,4 Z M12,17 V21 M8,21 H16" },
+        { "bookmark", "M5,5 Q5,3 7,3 H17 Q19,3 19,5 V21 L12,16 5,21 Z" },
+        { "copy", "M9,8 H19 Q21,8 21,10 V19 Q21,21 19,21 H9 Q7,21 7,19 V10 Q7,8 9,8 Z M16,5 V4 Q16,2 14,2 H5 Q3,2 3,4 V14 Q3,16 5,16" },
+        { "key", "M10,13 A5.5,5.5 0 1 1 12,15 L6,21 H3 V18 L10,11 M16,8 H16.1" },
+        { "eye", "M2,12 Q12,-3 22,12 Q12,27 2,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12" },
+        { "link", "M10,14 L14,10 M9,8 L12,5 C17,0 24,7 19,12 L16,15 M15,16 L12,19 C7,24 0,17 5,12 L8,9" },
+        { "open", "M13,4 H20 V11 M20,4 L10,14 M9,5 H6 Q4,5 4,7 V18 Q4,20 6,20 H17 Q19,20 19,18 V15" },
+        { "search", "M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 M15,15 L21,21" },
         { "phone", "M7,2 H17 Q19,2 19,4 V20 Q19,22 17,22 H7 Q5,22 5,20 V4 Q5,2 7,2 Z M11,18 H13" },
         { "right", "M9,6 L15,12 L9,18" },
         { "trash", "M3,6 H21 M6,6 L7,21 H17 L18,6 M9,6 V3 H15 V6 M10,10 V17 M14,10 V17" }
@@ -219,24 +227,7 @@ partial class Main
     {
         if (modal != null)
             return;
-        returnFocus = Keyboard.FocusedElement;
-        modal = At(layout, new Grid { Background = C("#53302726") });
-        Grid.SetColumnSpan(modal, 2);
-        KeyboardNavigation.SetTabNavigation(modal, KeyboardNavigationMode.Cycle);
-        KeyboardNavigation.SetControlTabNavigation(modal, KeyboardNavigationMode.Cycle);
-        KeyboardNavigation.SetDirectionalNavigation(modal, KeyboardNavigationMode.Contained);
-        modal.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource == sender)
-            {
-                e.Handled = true;
-                Dismiss();
-            }
-        };
-        var card = At(modal, Box(white, 20));
-        card.Width = 386;
-        Center(card);
-        Shadow(card, 9, 32, .16);
+        var card = ModalCard(386);
         var content = Stack();
         card.Child = content;
         content.Margin = new Thickness(24, 23, 24, 21);
@@ -263,6 +254,28 @@ partial class Main
         }, red, 84, 36), 10);
         AutomationProperties.SetName(confirm, "确认删除");
         cancel.Focus();
+    }
+    Border ModalCard(double width)
+    {
+        returnFocus = Keyboard.FocusedElement;
+        modal = At(layout, new Grid { Background = C("#53302726") });
+        Grid.SetColumnSpan(modal, 2);
+        KeyboardNavigation.SetTabNavigation(modal, KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetControlTabNavigation(modal, KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetDirectionalNavigation(modal, KeyboardNavigationMode.Contained);
+        modal.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource == sender)
+            {
+                e.Handled = true;
+                Dismiss();
+            }
+        };
+        var card = At(modal, Box(white, 20));
+        card.Width = width;
+        Center(card);
+        Shadow(card, 9, 32, .16);
+        return card;
     }
     void Dismiss()
     {

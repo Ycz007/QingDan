@@ -438,6 +438,145 @@ partial class Main
         press("清单");
         Console.WriteLine("PASS plan task completion, undo, rename, delete and preserving other plans");
     }
+    void FavoriteTest()
+    {
+        Width = 960;
+        Height = 704;
+        UpdateLayout();
+        if (WebAddress("example.org/a") != "https://example.org/a" ||
+            WebAddress("file:///C:/example") != null || WebAddress("javascript:alert(1)") != null ||
+            WebAddress("https://user:pw@example.org") != null || WebAddress("C:\\demo.exe") != null)
+            throw new Exception("Unexpected URL handler");
+        SaveFavorites(new List<Favorite>());
+        Favorites();
+        Func<string,TextBox> field = name =>
+        {
+            UpdateLayout();
+            return Nodes<TextBox>(modal).Single(x => AutomationProperties.GetName(x) == name);
+        };
+        Action<string> click = name =>
+        {
+            UpdateLayout();
+            Nodes<Button>(modal).First(x => AutomationProperties.GetName(x) == name)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+        };
+        field("网址").Text = "docs.oracle.com/javase/";
+        click("保存收藏");
+        click("添加收藏");
+        field("名称").Text = "学习平台";
+        field("账号").Text = "student@example.org";
+        Nodes<PasswordBox>(modal).Single().Password = "fictional-only";
+        Shot("favorite-edit");
+        var eye = Nodes<Button>(modal).Single(b => AutomationProperties.GetName(b) == "按住查看密码");
+        eye.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                       { RoutedEvent = PreviewMouseLeftButtonDownEvent });
+        if (!Nodes<TextBlock>(modal).Any(t => t.Text == "fictional-only"))
+            throw new Exception("Reveal while holding");
+        eye.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                       { RoutedEvent = PreviewMouseLeftButtonUpEvent });
+        if (Nodes<TextBlock>(modal).Any(t => t.Text == "fictional-only"))
+            throw new Exception("Remask on release");
+        click("保存收藏");
+        click("添加收藏");
+        field("网址").Text = "https://github.com";
+        field("名称").Text = "GitHub";
+        click("保存收藏");
+        Dismiss();
+        Favorites();
+        Shot("favorites");
+        if (Nodes<TextBlock>(modal).Any(t => t.Text.Contains("fictional-only")) ||
+            !File.ReadAllText(FavoriteFile).Contains("fictional-only") ||
+            File.ReadAllText(file).Contains("fictional-only") || File.ReadAllText(JournalFile).Contains("fictional-only"))
+            throw new Exception("Favorite data leaked");
+        field("搜索收藏").Text = "student";
+        click("编辑收藏");
+        if (Nodes<PasswordBox>(modal).Single().Password != "fictional-only")
+            throw new Exception("Wrong favorite");
+        field("名称").Text = "测试";
+        click("保存收藏");
+        field("搜索收藏").Text = "测试";
+        click("编辑收藏");
+        click("删除收藏");
+        if (!File.ReadAllText(FavoriteFile).Contains("fictional-only")) throw new Exception("Deleted without confirmation");
+        click("删除收藏");
+        if (File.ReadAllText(FavoriteFile).Contains("fictional-only") || File.Exists(FavoriteFile + ".bak"))
+            throw new Exception("Deleted password still stored");
+        Dismiss();
+        var data = PasswordData("example");
+        if (data.GetText() != "example" || !data.GetDataPresent("CanIncludeInClipboardHistory") ||
+            !data.GetDataPresent("CanUploadToCloudClipboard"))
+            throw new Exception("Clipboard flags");
+        Console.WriteLine("PASS favorite URL, local storage, masking, search, edit, delete and clipboard formats");
+    }
+
+    void DesktopTest()
+    {
+        if (InsideWorkArea(new Rect(-1280, 0, 1280, 720), new Point(-220, 580), 320, 450) != new Point(-320, 270))
+            throw new Exception("Desktop should stay within monitor work area");
+        DateTime now = DateTime.Now;
+        book.Items.Clear();
+        var t = new Entry { Title = "整理读书笔记", Daily = true, Start = Entry.Day(now), Minute = 510 };
+        book.Items.Add(t);
+        book.Items.Add(new Entry { Title = "下班取快递", Start = Entry.Day(now), Minute = 1110 });
+        book.Items.Add(new Entry { Title = "未来任务", Start = Entry.Day(now.AddDays(1)) });
+        var java = new JournalPlan { Title = "学习 Java" };
+        java.Tasks.Add(new PlanTask { Title = "复习集合", Done = Entry.Day(now) });
+        java.Tasks.Add(new PlanTask { Title = "写一个图书管理小程序" });
+        java.Tasks.Add(new PlanTask { Title = "用 HashMap 做索引" });
+        plans.Insert(0, java);
+        plans.Last().Tasks.Add(new PlanTask { Title = "读到第十章" });
+        plan = java;
+        Go(JournalPage);
+        var area = SystemParameters.WorkArea;
+        Notebook.WriteLocal(DeskFile, new DeskOptions { Visible = false, X = area.Left + 24, Y = area.Top + 20 });
+        StartDesktop();
+        if (desktop != null) throw new Exception("Desktop hidden preference");
+        ToggleDesktop();
+        RefreshDesk(now);
+        desktop.UpdateLayout();
+        if (Math.Abs(desktop.Left - area.Left - 24) > 2 || Math.Abs(desktop.Top - area.Top - 20) > 2)
+            throw new Exception("Saved desktop position not restored");
+        Console.WriteLine("PASS desktop startup, visibility preference, monitor bounds and saved position");
+        var surface = (FrameworkElement)desktop.Content;
+        File.WriteAllBytes("work/desktop.png", Render(surface, (int)desktop.ActualWidth, (int)desktop.ActualHeight));
+        Func<string, bool> visible = name => Nodes<TextBlock>(surface).Any(n => n.Text == name);
+        Action<string> check = name =>
+        {
+            desktop.UpdateLayout();
+            Nodes<Button>(surface).Single(b => AutomationProperties.GetName(b) == "完成 " + name)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            desktop.UpdateLayout();
+        };
+        if (desktop.Topmost || desktop.ShowInTaskbar || desktop.Owner != null || visible("未来任务") ||
+            visible("复习集合") || !visible(t.Title) || !visible("读到第十章"))
+            throw new Exception("Desktop filtering");
+        UpdateLayout();
+        var note = Nodes<TextBox>(journalHost).Single(b => AutomationProperties.GetName(b) == "每日手记");
+        note.Text = "正在写的内容";
+        note.CaretIndex = 3;
+        check(t.Title);
+        if (!Notebook.Load(file).Items[0].Finished(now) || !note.IsVisible || note.CaretIndex != 3)
+            throw new Exception("Desktop toggling task");
+        check("写一个图书管理小程序");
+        if (java.Tasks[1].Done != Entry.Day(now) || visible("写一个图书管理小程序") ||
+            note.CaretIndex != 3 || note.Text != "正在写的内容" || !note.IsVisible)
+            throw new Exception("Desktop toggling plan");
+        Go(0);
+        Toggle(t);
+        desktop.UpdateLayout();
+        if (!Nodes<Button>(surface).Any(b => AutomationProperties.GetName(b) == "完成 " + t.Title))
+            throw new Exception("Main to desktop sync");
+        SaveDeskPosition();
+        if (!File.Exists(DeskFile)) throw new Exception("Desktop settings");
+        Hide();
+        if (!desktop.IsVisible) throw new Exception("Widget hidden with main");
+        Show();
+        ToggleDesktop();
+        if (desktop.IsVisible || Notebook.Json().Deserialize<DeskOptions>(File.ReadAllText(DeskFile)).Visible)
+            throw new Exception("Widget hide");
+        Console.WriteLine("PASS desktop filter, both sync directions, tray, position, hide and journal caret");
+    }
     public static void VisualTest(string path)
     {
         Styles();
@@ -689,6 +828,9 @@ partial class Main
         w.CheckDelete();
         book.Items.Clear();
         w.JournalTest();
+        w.FavoriteTest();
+        w.DesktopTest();
+        book.Items.Clear();
         var example = new Entry { Title = "测试时钟", Minute = 9 * 60, Start = Entry.Day(d), Daily = true };
         book.Items.Add(example);
         w.Tick(d);

@@ -44,6 +44,22 @@ partial class Main
     TextBox journalTool;
     Action cancelTool;
     Action<DateTime> refreshJournalDate;
+    Action refreshResults;
+    Button journalTasksTab;
+    void SyncJournal(JournalPlan changed)
+    {
+        if (page != JournalPage) return;
+        pageRail.Children.Clear();
+        DrawShelf();
+        if (plan != changed) return;
+        if (notePicker != null)
+        {
+            journalTasksTab.Content = Txt("任务  " + plan.CountText(), 12.5, muted);
+            refreshResults();
+        }
+        else if (taskMode && journalTool != null && AutomationProperties.GetName(journalTool) == "计划任务名称")
+            DrawJournal();
+    }
     int historySize = 30;
     readonly DispatcherTimer journalTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
     string JournalFile { get { return Path.ChangeExtension(file, "journal.json"); } }
@@ -107,7 +123,10 @@ partial class Main
             return false;
         change();
         if (WritePlans(true))
+        {
+            RefreshDesk(DateTime.Now);
             return true;
+        }
         rollback();
         return false;
     }
@@ -242,7 +261,7 @@ partial class Main
         var tabs = Stack(true);
         switcher.Child = tabs;
         At(tabs, Option("手记", !taskMode, 62, () => ShowPlan(plan, DateTime.Today)));
-        At(tabs, Option("任务  " + plan.CountText(), taskMode, 93, () => ShowPlan(plan, journalDay, true)));
+        journalTasksTab = At(tabs, Option("任务  " + plan.CountText(), taskMode, 93, () => ShowPlan(plan, journalDay, true)));
         var content = At(journalHost, JournalScroll(), 19, 95, 9);
         var paper = Stack();
         content.Content = paper;
@@ -400,13 +419,18 @@ partial class Main
         placeholder.VerticalAlignment = VerticalAlignment.Top;
         placeholder.IsHitTestVisible = false;
         placeholder.Visibility = note.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        var completed = current.Tasks.Where(t => t.Done == key).ToList();
-        foreach (var task in completed)
+        var results = At(content, Stack());
+        refreshResults = delegate
         {
-            var result = At(content, new Grid(), 0, 6);
-            At(result, I("check", Accent, 17)).HorizontalAlignment = HorizontalAlignment.Left;
-            At(result, Txt(task.Title, 13, Accent), 23).ToolTip = task.Title;
-        }
+            results.Children.Clear();
+            foreach (var task in current.Tasks.Where(t => t.Done == key))
+            {
+                var result = At(results, new Grid(), 0, 6);
+                At(result, I("check", Accent, 17)).HorizontalAlignment = HorizontalAlignment.Left;
+                At(result, Txt(task.Title, 13, Accent), 23).ToolTip = task.Title;
+            }
+        };
+        refreshResults();
         var foot = At(content, new Grid(), 0, 13);
         var length = At(foot, Txt(note.Text.Trim().Length + " 字", 12, muted));
         saveState = At(foot, Txt(text == null ? "自动保存" : "已保存", 12, muted));
