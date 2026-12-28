@@ -23,6 +23,45 @@
   </ControlTemplate>
  </Setter.Value></Setter>
 </Style>
+<Style x:Key="ReminderTime" TargetType="Button">
+ <Setter Property="Cursor" Value="Hand"/>
+ <Setter Property="Template"><Setter.Value>
+  <ControlTemplate TargetType="Button">
+   <Border Background="Transparent"><ContentPresenter/></Border>
+  </ControlTemplate>
+ </Setter.Value></Setter>
+</Style>
+<Style x:Key="TaskActions" TargetType="ContextMenu">
+ <Setter Property="FontFamily" Value="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"/>
+ <Setter Property="Template"><Setter.Value>
+  <ControlTemplate TargetType="ContextMenu">
+   <Grid Margin="10,7,10,12">
+    <Border CornerRadius="13" Background="White">
+     <Border.Effect><DropShadowEffect Color="#45312D" Opacity=".2" BlurRadius="10" ShadowDepth="2" Direction="270"/></Border.Effect>
+    </Border>
+    <Border CornerRadius="13" Background="White" Padding="5" BorderBrush="#EDE9E6" BorderThickness="1">
+     <ItemsPresenter/>
+    </Border>
+   </Grid>
+  </ControlTemplate>
+ </Setter.Value></Setter>
+ <Setter Property="ItemContainerStyle"><Setter.Value>
+  <Style TargetType="MenuItem">
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="MenuItem">
+     <Border x:Name="item" Background="Transparent" Height="36" MinWidth="112" CornerRadius="8" Padding="12,0">
+      <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsHighlighted" Value="True">
+       <Setter TargetName="item" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+ </Setter.Value></Setter>
+</Style>
 <Style TargetType="TextBox" x:Key="Plain">
  <Setter Property="Template"><Setter.Value>
   <ControlTemplate TargetType="TextBox">

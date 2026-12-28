@@ -202,6 +202,8 @@ partial class Main
         if (spot != null && gap != 0)
             focus = selected.AddMinutes(spot.Minute);
         ticketFace.Children.Clear();
+        ticketFace.Background = spot == null ? null : Brushes.Transparent;
+        ticketFace.ContextMenu = spot == null ? null : TaskMenu(spot);
         var stack = At(ticketFace, Stack());
         stack.VerticalAlignment = VerticalAlignment.Top;
         if (spot == null)

@@ -167,6 +167,87 @@ partial class Main
                    0, 17);
         return c;
     }
+    ContextMenu TaskMenu(Entry task)
+    {
+        var actions = new ContextMenu { Style = (Style)FindResource("TaskActions") };
+        var edit = new MenuItem { Header = Label("edit", "编辑", ink), Background = C(ActiveFill) };
+        var delete = new MenuItem { Header = Label("trash", "删除", red), Background = C("#FCEDE9") };
+        AutomationProperties.SetName(edit, "编辑任务");
+        AutomationProperties.SetName(delete, "删除任务");
+        edit.Click += delegate
+        {
+            if (modal == null && book.Items.Contains(task))
+                Edit(task);
+        };
+        delete.Click += delegate { AskDelete(task); };
+        actions.Items.Add(edit);
+        actions.Items.Add(delete);
+        return actions;
+    }
+
+    IInputElement returnFocus;
+    void AskDelete(Entry task)
+    {
+        if (modal != null || !book.Items.Contains(task))
+            return;
+        returnFocus = Keyboard.FocusedElement;
+        modal = At(layout, new Grid { Background = C("#53302726") });
+        Grid.SetColumnSpan(modal, 2);
+        KeyboardNavigation.SetTabNavigation(modal, KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetControlTabNavigation(modal, KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetDirectionalNavigation(modal, KeyboardNavigationMode.Contained);
+        modal.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource == sender)
+            {
+                e.Handled = true;
+                Dismiss();
+            }
+        };
+        var card = At(modal, Box(white, 20));
+        card.Width = 386;
+        Center(card);
+        Shadow(card, 9, 32, .16);
+        var content = Stack();
+        card.Child = content;
+        content.Margin = new Thickness(24, 23, 24, 21);
+        var heading = At(content, Stack(true));
+        var badge = At(heading, Box("#FBECE8", 12));
+        badge.Width = badge.Height = 38;
+        badge.Child = I("trash", red, 22);
+        At(heading, Txt(task.Daily ? "删除每日任务？" : "删除任务？", 19, ink, true), 12);
+        var title = At(content, Txt(task.Title, 16, ink, true), 0, 17);
+        title.TextWrapping = TextWrapping.Wrap;
+        title.LineHeight = 24;
+        string details = task.Daily ? "删除后不再重复，且无法恢复。" : "删除后无法恢复。";
+        if (task.Done.Count > 0)
+            details = (task.Daily ? "每日重复将停止，" : "") + task.Done.Count +
+                      " 条完成记录也会一并删除。\n此操作无法撤销。";
+        Info(content, details, 6);
+        var buttons = At(content, Stack(true), 0, 23);
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        var cancel = At(buttons, Btn(Txt("取消", 14, ink), Dismiss, "#F4F2F1", 84, 36));
+        AutomationProperties.SetName(cancel, "取消删除");
+        var confirm = At(buttons, Btn(Txt("删除", 14, white, true), delegate
+        {
+            int index = book.Items.IndexOf(task);
+            if (index >= 0)
+            {
+                book.Items.RemoveAt(index);
+                if (!Save())
+                {
+                    book.Items.Insert(index, task);
+                    return;
+                }
+            }
+            Dismiss();
+            if (editing == task)
+                ResetEditor();
+            Draw(DateTime.Now);
+        }, red, 84, 36), 10);
+        AutomationProperties.SetName(confirm, "确认删除");
+        cancel.Focus();
+    }
     void Dismiss()
     {
         if (modal != null)
@@ -174,6 +255,10 @@ partial class Main
             layout.Children.Remove(modal);
             modal = null;
             body.Visibility = Visibility.Visible;
+            var focus = returnFocus;
+            returnFocus = null;
+            if (focus != null)
+                Keyboard.Focus(focus);
         }
     }
     void Settings()

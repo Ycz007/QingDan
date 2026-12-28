@@ -138,6 +138,8 @@ partial class Main
     {
         UpdateLayout();
         var first = rows.Children.OfType<Grid>().First();
+        if (rows.Children.OfType<Grid>().Any(row => row.ContextMenu == null || row.ContextMenu.Items.Count != 2))
+            throw new Exception("Missing task actions on page " + page);
         var label = Nodes<Button>(first).Single(x => AutomationProperties.GetName(x) == "编辑任务");
         if (label.ActualWidth < 15 || label.ActualWidth > 180)
             throw new Exception("The task title button extends into blank space");
@@ -150,6 +152,82 @@ partial class Main
                     throw new Exception("Unexpected button on empty space, page " + page);
         }
         Console.WriteLine("PASS task name and blank hit areas on page " + page);
+    }
+    void CheckActions()
+    {
+        var row = rows.Children.OfType<Grid>().ElementAt(1);
+        var adjust = Nodes<Button>(row).Single(b => AutomationProperties.GetName(b) == "修改提醒间隔");
+        var shade = (Border)adjust.Parent;
+        var stub = (Border)shade.Parent;
+        stub.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
+        if (shade.Background == null || shade.ActualWidth != 112 || shade.ActualHeight != row.ActualHeight ||
+            shade.CornerRadius != stub.CornerRadius)
+            throw new Exception("Hover should cover the entire stub");
+        Shot("hover");
+        stub.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
+        if (shade.Background != null)
+            throw new Exception("Hover not cleared");
+        var actions = row.ContextMenu;
+        actions.PlacementTarget = row;
+        actions.IsOpen = true;
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        File.WriteAllBytes("work/menu.png", Render(actions, (int)actions.ActualWidth, (int)actions.ActualHeight));
+        actions.IsOpen = false;
+        ((MenuItem)actions.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if (editing != book.Items[1])
+            throw new Exception("Context menu edited the wrong task");
+        draft.Text = "取快递和信件";
+        ClickEditor("删除任务");
+        Shot("delete");
+        if (modal == null || !Nodes<TextBlock>(modal).Any(t => t.Text == editing.Title))
+            throw new Exception("Missing task title in confirmation");
+        RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(this), 0, Key.Escape)
+                   { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        if (modal != null || draft.Text != "取快递和信件" || book.Items.Count != 4)
+            throw new Exception("Escape lost the draft");
+        ResetEditor();
+        Console.WriteLine("PASS full stub hover, menu edit, delete dialog and Escape");
+    }
+    void CheckDelete()
+    {
+        Go(0);
+        var target = book.Items.Last();
+        target.Done.Add(Entry.Day(DateTime.Today.AddDays(-1)));
+        var other = book.Items.First();
+        Edit(other);
+        draft.Text = "保留这次修改";
+        UpdateLayout();
+        var row = rows.Children.OfType<Grid>().Single(g => Nodes<TextBlock>(g).Any(t => t.Text == target.Title));
+        var remove = (MenuItem)row.ContextMenu.Items[1];
+        Action open = () => remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Action<string> choose = name =>
+        {
+            UpdateLayout();
+            Nodes<Button>(modal).Single(b => AutomationProperties.GetName(b) == name)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        open();
+        Shot("delete-daily", 800, 560);
+        if (!Nodes<TextBlock>(modal).Any(t => t.Text.Contains("1 条完成记录")))
+            throw new Exception("Missing daily history count");
+        choose("取消删除");
+        if (modal != null || !book.Items.Contains(target))
+            throw new Exception("Cancel removed a task");
+        open();
+        modal.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                         { RoutedEvent = MouseLeftButtonDownEvent });
+        if (modal != null || !book.Items.Contains(target))
+            throw new Exception("Cancel on backdrop");
+        open();
+        choose("确认删除");
+        if (book.Items.Contains(target) || Notebook.Load(file).Items.Any(t => t.Title == target.Title) ||
+            editing != other || draft.Text != "保留这次修改")
+            throw new Exception("Delete affected another task");
+        ClickEditor("删除任务");
+        choose("确认删除");
+        if (editing != null || book.Items.Contains(other) || modal != null)
+            throw new Exception("Deleted task still being edited");
+        Console.WriteLine("PASS right-click delete, cancel, backdrop, history count, persistence and separate draft");
     }
     void CheckHint(TextBox field)
     {
@@ -273,6 +351,7 @@ partial class Main
         w.Draw(d);
         w.Shot("preview");
         w.CheckTargets();
+        w.CheckActions();
         w.Edit(book.Items.First(), true, d);
         w.Shot("edit");
         w.Edit(book.Items[1], true, d);
@@ -478,6 +557,7 @@ partial class Main
         if (w.selected != DateTime.Today)
             throw new Exception("back to today");
         Console.WriteLine("PASS date ruler");
+        w.CheckDelete();
         book.Items.Clear();
         var example = new Entry { Title = "测试时钟", Minute = 9 * 60, Start = Entry.Day(d), Daily = true };
         book.Items.Add(example);

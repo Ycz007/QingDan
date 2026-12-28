@@ -356,21 +356,6 @@ partial class Main
                 submit();
             }
         };
-        Action remove = delegate
-        {
-            if (fresh || MessageBox.Show(this, "删除这项任务及其全部完成记录？", "晴单", MessageBoxButton.YesNo,
-                                         MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
-            int index = book.Items.IndexOf(t);
-            book.Items.Remove(t);
-            if (!Save())
-            {
-                book.Items.Insert(index, t);
-                return;
-            }
-            readBuffer = null;
-            Go(page);
-        };
         editorHost.Children.Clear();
         var editor = At(editorHost, Stack(), 6, 0, 6, 0);
         if (fresh && !resume && book.Pending != null)
@@ -551,7 +536,7 @@ partial class Main
                    Btn(Label("note", memo.Visibility == Visibility.Visible ? "收起备注" : "备注", muted, 12.5),
                        showNote, "Transparent", 82, 30, "切换备注"));
                 if (!fresh)
-                    At(tools, Btn(I("trash", "#A46256", 17), remove, "Transparent", 30, 30, "删除任务"));
+                    At(tools, Btn(I("trash", "#A46256", 17), () => AskDelete(t), "Transparent", 30, 30, "删除任务"));
             }
             repeats.Children.Clear();
             choices.Children.Clear();

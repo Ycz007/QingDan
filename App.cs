@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.2.2.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.2.2.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.3.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.2.3.0")]
 
 partial class Main : Window
 {
@@ -346,6 +346,7 @@ partial class Main : Window
         var refTime = past ? selected.AddMinutes(t.Minute) : now;
         bool done = history != null || (past ? IsDone(t, now) : t.Finished(now));
         var g = At(rows, new Grid { Height = 74 }, 9, 2, 19, 9);
+        g.ContextMenu = TaskMenu(t);
         var bg = At(g, Box(white, 15));
         Shadow(bg, 3, 11, .038);
         string tint = done ? "#F0F7F2" : t.Daily ? "#FCF1EA" : "#EFF4FD";
@@ -367,6 +368,7 @@ partial class Main : Window
                                                        StrokeThickness = 1 },
                       0, 0, 111, 0);
         Right(seam);
+        seam.IsHitTestVisible = false;
         // Pending tasks have a quiet checkmark. Only a completed one gets a filled green stamp.
         var mark = Box(done ? "#378363" : "#F4F3F1", 9);
         mark.Width = mark.Height = 29;
@@ -423,16 +425,23 @@ partial class Main : Window
         }
         else
             Center(At(tail, Txt(past && selected < now.Date ? "未完成" : "不提醒", 14, muted)));
-        var timeArea = At(g, new Grid { Width = 112 });
-        Right(timeArea);
         if (pending)
         {
-            var adjust =
-                At(timeArea, Btn(tail, () => Edit(t), "Transparent", double.NaN, double.NaN, "修改提醒间隔"));
+            // Shade the whole stub, but keep blank space outside the edit button.
+            var shade = new Border { CornerRadius = stub.CornerRadius };
+            stub.Child = shade;
+            var adjust = Btn(tail, () => Edit(t), "Transparent", double.NaN, double.NaN, "修改提醒间隔");
+            adjust.Style = (Style)FindResource("ReminderTime");
             Center(adjust);
+            shade.Child = adjust;
+            stub.MouseEnter += delegate { shade.Background = C("#17042E74"); };
+            stub.MouseLeave += delegate { shade.Background = null; };
         }
         else
-            Center(At(timeArea, tail));
+        {
+            Center(tail);
+            stub.Child = tail;
+        }
     }
     void Toggle(Entry e)
     {
