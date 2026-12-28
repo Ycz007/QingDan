@@ -12,7 +12,7 @@ using System.Globalization;
 // Keep partially typed data separate from live scheduling and from notification payloads.
 public sealed class EditorBuffer
 {
-    public string Title, Note, Day, Time, Custom;
+    public string Title, Note, Day, Time, AlarmTime, Custom;
     public int Mode;
     public bool Daily, FixedTime;
 }
@@ -23,6 +23,12 @@ public class Entry
     public string Title = "", Note = "";
     public bool Daily, Remind = true, FixedDaily;
     public int Minute;
+    // v1.5 stored the alarm in Minute. Preserve that value when reading old tasks.
+    public int AlarmMinute = -1;
+    public int DisplayMinute()
+    {
+        return FixedDaily && AlarmMinute >= 0 ? AlarmMinute : Minute;
+    }
     // Existing notebooks do not have this field. They retain the original hourly cadence.
     public int IntervalMinutes = 60;
     public static bool ValidInterval(int minutes, bool daily)
@@ -55,10 +61,17 @@ public class Entry
     // Interval schedules retain their start-to-start cycle across midnight.
     public DateTime Begins(DateTime now)
     {
+        if (FixedDaily)
+            return now.Date < Since() ? Since() : now.Date;
         if (!Daily || now.Date <= Since())
             return Since().AddMinutes(Minute);
         DateTime start = now.Date.AddMinutes(Minute);
-        return !FixedDaily && start > now ? start.AddDays(-1) : start;
+        return start > now ? start.AddDays(-1) : start;
+    }
+    public DateTime ScheduleTime(DateTime now)
+    {
+        var start = Begins(now);
+        return FixedDaily ? start.AddMinutes(DisplayMinute()) : start;
     }
     public string Cycle(DateTime now)
     {
@@ -101,7 +114,7 @@ public class Entry
     {
         if (!Remind || Finished(now))
             return null;
-        DateTime start = Begins(now);
+        DateTime start = ScheduleTime(now);
         if (FixedDaily)
             return now >= start && FixedSlotOpen(start, now) ? start : (DateTime?)null;
         long n = (now - start).Ticks / (TimeSpan.TicksPerMinute * IntervalMinutes);
@@ -116,7 +129,7 @@ public class Entry
     }
     public DateTime Next(DateTime now)
     {
-        var start = Begins(now);
+        var start = ScheduleTime(now);
         if (FixedDaily)
             return FixedSlotOpen(start, now) && !Finished(now) ? start : start.AddDays(1);
         long n = Math.Max(1L, 1L + (now - start).Ticks / (TimeSpan.TicksPerMinute * IntervalMinutes));
@@ -161,6 +174,8 @@ public class Notebook
                 e.IntervalMinutes = 60;
             if (!e.Daily || !e.Remind)
                 e.FixedDaily = false;
+            if (e.AlarmMinute < 0 || e.AlarmMinute >= 1440)
+                e.AlarmMinute = e.FixedDaily ? e.Minute : -1;
             e.Since();
         }
         return data;

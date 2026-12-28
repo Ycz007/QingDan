@@ -36,7 +36,8 @@ partial class Main
     static readonly string[] SlotTints = { "#FDE9EB", "#EAEAF1", "#E7EFFD", "#E1F3EE" };
     static int Slot(Entry t)
     {
-        return t.Minute < 540 ? 0 : t.Minute < 720 ? 1 : t.Minute < 1080 ? 2 : 3;
+        int minute = t.DisplayMinute();
+        return minute < 540 ? 0 : minute < 720 ? 1 : minute < 1080 ? 2 : 3;
     }
 
     void OpenSection(int index)
@@ -177,7 +178,7 @@ partial class Main
                    7);
             }
         }
-        var visible = daily.Where(t => group < 0 || Slot(t) == group).OrderBy(t => t.Minute).ToList();
+        var visible = daily.Where(t => group < 0 || Slot(t) == group).OrderBy(t => t.DisplayMinute()).ToList();
         heading.Text = group < 0 ? "每日任务" : SlotNames[group] + "任务";
         progress.Text = "已完成  " + visible.Count(t => t.Finished(now)) + " / " + visible.Count;
         foreach (var t in visible)
@@ -298,7 +299,7 @@ partial class Main
         if (next != null)
             Right(At(foot, Btn(Txt("下一项  " + next.Since().ToString("M/d") + "  ›", 13, Accent, true),
                                () => PickDay(next.Since()), "#99FFFFFF", 123, 35)));
-        var tasks = book.Items.Where(t => ForDate(t, now)).OrderBy(t => t.Minute).ToList();
+        var tasks = book.Items.Where(t => ForDate(t, now)).OrderBy(t => t.DisplayMinute()).ToList();
         heading.Text = selected.ToString("M月d日  ddd", zh);
         progress.Text = tasks.Count + " 项计划";
         foreach (var task in tasks)

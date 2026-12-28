@@ -15,8 +15,8 @@ using Forms = System.Windows.Forms;
 
 [assembly:System.Reflection.AssemblyTitle("晴单")]
 [assembly:System.Reflection.AssemblyProduct("QingDan")]
-[assembly:System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.5.1.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.5.1.0")]
 
 partial class Main : Window
 {
@@ -151,7 +151,9 @@ partial class Main : Window
             }
             else if (e.Key == Key.Escape)
             {
-                if (draftDay != null && draftDay.IsDropDownOpen)
+                if (clockPopup != null && clockPopup.IsOpen)
+                    clockPopup.IsOpen = false;
+                else if (draftDay != null && draftDay.IsDropDownOpen)
                     draftDay.IsDropDownOpen = false;
                 else if (modal != null)
                     Dismiss();
@@ -371,7 +373,7 @@ partial class Main : Window
         {
             bool sep = false;
             foreach (var e in today.OrderBy(t => IsDone(t, now))
-                         .ThenBy(t => t.Begins(selected != now.Date ? selected : now)))
+                         .ThenBy(t => t.ScheduleTime(selected != now.Date ? selected : now)))
             {
                 if (!sep && IsDone(e, now))
                 {
@@ -436,7 +438,7 @@ partial class Main : Window
     void Row(Entry t, DateTime now, string history)
     {
         bool past = (page == 0 || page == 2) && selected != now.Date;
-        var refTime = past ? selected.AddMinutes(t.Minute) : now;
+        var refTime = past ? selected.AddMinutes(t.DisplayMinute()) : now;
         bool done = history != null || (past ? IsDone(t, now) : t.Finished(now));
         string tint = done ? "#F0F7F2" : t.Daily ? "#FCF1EA" : "#EFF4FD";
         if (!done && page == 1)
@@ -468,10 +470,10 @@ partial class Main : Window
         nameButton.HorizontalContentAlignment = HorizontalAlignment.Left;
         var detail = At(p, new DockPanel { LastChildFill = true }, 0, 6);
         var when = (t.Since() > now.Date || !t.Daily && t.Since() < now.Date ? t.Since().ToString("M/d ") : "") +
-                   (t.Daily ? "每天 " : "") + t.Begins(refTime).ToString("HH:mm");
+                   (t.FixedDaily ? "全天" : (t.Daily ? "每天 " : "") + t.Begins(refTime).ToString("HH:mm"));
         At(detail, Label(t.Daily ? "repeat" : "clock", when, muted, 12.5));
         if (pending)
-            At(detail, Txt("·   " + t.Frequency(), 12.5, muted), 9);
+            At(detail, Txt("·   " + (t.FixedDaily ? ClockText(t.DisplayMinute()) + " 提醒" : t.Frequency()), 12.5, muted), 9);
         At(detail, Txt(t.Note == "" ? "" : "·   " + t.Note.Replace("\n", " ").Replace("\r", ""), 12.5, muted), 9);
         var tail = Stack();
         if (done)

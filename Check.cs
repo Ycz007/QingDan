@@ -105,6 +105,20 @@ class Check
         var legacy = Notebook.Load(path).Items.Single();
         Expect(legacy.IntervalMinutes == 60 && legacy.Next(now) == now.AddHours(1),
                "v1.1 data loads with hourly default");
+        File.WriteAllText(path, "{\"Items\":[{\"Title\":\"旧定点\",\"Minute\":1042,\"Start\":\"2026-04-15\"," +
+            "\"Daily\":true,\"FixedDaily\":true,\"Done\":[]}]}");
+        var oldAlarm = Notebook.Load(path).Items.Single();
+        Expect(oldAlarm.AlarmMinute == 1042 && oldAlarm.Next(now) == now.Date.AddMinutes(1042),
+               "v1.5 fixed reminder keeps its exact minute");
+        oldAlarm.Minute = 1080;
+        oldAlarm.AlarmMinute = 1050;
+        var day = now.Date;
+        Expect(oldAlarm.Begins(day) == day && oldAlarm.Today(day) &&
+               oldAlarm.Due(day.AddMinutes(1050)) == day.AddMinutes(1050) &&
+               oldAlarm.Due(day.AddMinutes(1080)) == null, "all-day reminder independent of start time");
+        oldAlarm.Toggle(day.AddMinutes(1));
+        Expect(oldAlarm.Due(day.AddMinutes(1050)) == null && oldAlarm.Finished(day.AddHours(21)) &&
+               !oldAlarm.Finished(day.AddDays(1)), "complete any time from midnight");
         book.Save(path);
         book.Save(path);
         Expect(!File.ReadAllText(path).Contains("fake-test-value") &&
@@ -702,33 +716,120 @@ partial class Main
             throw new Exception("Plan completions duplicated or scheduled");
         Console.WriteLine("PASS nav order, merged completions, monthly/yearly totals, chart drill, live desktop and undo");
     }
+    void SelectClock(string label, int hour, int minute, bool capture = false)
+    {
+        ClickEditor(label);
+        Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate {}));
+        var popup = clockPopup;
+        if (popup == null || !popup.IsOpen)
+            throw new Exception("Clock did not open: " + label);
+        var view = (FrameworkElement)popup.Child;
+        Action<int, string, int> select = (n, unit, count) =>
+        {
+            view.UpdateLayout();
+            var grid = Nodes<UniformGrid>(view).Single();
+            if (grid.Children.Count != count || Nodes<TextBox>(view).Any())
+                throw new Exception("Time choices missing");
+            if (capture)
+                File.WriteAllBytes("work/clock-" + count + ".png", Render(view, (int)view.ActualWidth, (int)view.ActualHeight));
+            var button = Nodes<Button>(grid).Single(b => AutomationProperties.GetName(b) == n.ToString("00") + unit);
+            if (button.ActualWidth < 28 || button.ActualHeight < 28)
+                throw new Exception("Clock target too small");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        select(hour, "时", 24);
+        select(minute, "分", 60);
+        if (popup.IsOpen)
+            throw new Exception("Clock still open");
+    }
     void CheckFixedEditor()
     {
-        var alarm = DateTime.Today.AddHours(18);
+        var alarm = DateTime.Today.AddHours(17).AddMinutes(30);
         Width = 800;
         Height = 560;
         selected = alarm.Date;
         Go(0);
         draft.Text = "下班前整理今日笔记";
         ClickEditor("设置提醒");
+        Func<string,TextBox> part = label => Nodes<TextBox>(editorHost)
+            .Single(b => AutomationProperties.GetName(b) == label);
+        SelectClock("开始时间", 18, 0);
+        part("开始时间分钟").Text = "23";
+        if (readBuffer().Time != "18:23")
+            throw new Exception("Start minute overwrote the hour");
+        part("开始时间分钟").Text = "00";
         ClickEditor("每天定点");
-        Func<TextBox> time = () => Nodes<TextBox>(editorHost).Single(b => AutomationProperties.GetName(b) == "开始时间");
-        time().Text = "18:00";
+        var hh = part("提醒时间小时");
+        var mm = part("提醒时间分钟");
+        hh.Clear();
+        mm.Clear();
+        UpdateLayout();
+        if (hh.MaxLength != 2 || mm.MaxLength != 2 || readBuffer().AlarmTime != ":" ||
+            !Nodes<TextBlock>(editorHost).Any(b => b.Text == ":" && b.IsVisible))
+            throw new Exception("Clock separator removed while editing");
+        hh.Text = "24";
+        mm.Text = "00";
+        ClickEditor("添加任务");
+        if (book.Items.Any()) throw new Exception("Hour 24 accepted");
+        hh.Text = "17";
+        mm.Text = "60";
+        ClickEditor("添加任务");
+        if (book.Items.Any()) throw new Exception("Minute 60 accepted");
+        mm.Text = "30";
+        hh.Text = "09";
+        if (readBuffer().AlarmTime != "09:30" || readBuffer().Time != "18:00")
+            throw new Exception("Hour overwrote minutes or start time");
+        hh.Text = "17";
+        mm.Clear();
         FoldEditor();
         ClickEditor("继续草稿");
-        if (time().Text != "18:00" || !book.Pending.Daily || book.Pending.Mode != 4)
+        if (readBuffer().AlarmTime != "17:") throw new Exception("Partial minute draft lost");
+        part("提醒时间分钟").Text = "30";
+        if (readBuffer().AlarmTime != "17:30") throw new Exception("Minute changed the hour");
+        Console.WriteLine("PASS split clock, permanent colon, range limits, separate edits and incomplete draft recovery");
+        SelectClock("提醒时间", 23, 59);
+        if (readBuffer().AlarmTime != "23:59" || readBuffer().Time != "18:00")
+            throw new Exception("Alarm changed the start time");
+        SelectClock("提醒时间", 0, 0);
+        if (readBuffer().AlarmTime != "00:00")
+            throw new Exception("Midnight selection lost");
+        SelectClock("提醒时间", 17, 30, true);
+        ClickEditor("提醒时间");
+        var panel = clockPopup.Child;
+        Nodes<Button>(panel).Single(b => AutomationProperties.GetName(b) == "08时")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        clockPopup.IsOpen = false;
+        if (readBuffer().AlarmTime != "17:30")
+            throw new Exception("Dismissed hour change leaked into task");
+        ClickEditor("1 小时");
+        if (readBuffer().Time != "18:00")
+            throw new Exception("Lost start time");
+        ClickEditor("每天定点");
+        FoldEditor();
+        ClickEditor("继续草稿");
+        if (readBuffer().Time != "18:00" || readBuffer().AlarmTime != "17:30" ||
+            !book.Pending.Daily || book.Pending.Mode != 4)
             throw new Exception("Lost fixed schedule draft");
         ClickEditor("添加任务");
         var fixedTask = book.Items.Single();
-        if (!fixedTask.FixedDaily || !fixedTask.Remind || !fixedTask.Daily || fixedTask.Minute != 1080)
+        if (!fixedTask.FixedDaily || !fixedTask.Remind || !fixedTask.Daily || fixedTask.Minute != 1080 ||
+            fixedTask.AlarmMinute != 1050 || Slot(fixedTask) != 2)
             throw new Exception("Fixed mode did not save");
-        var hourly = new Entry { Title = "整理项目资料", Start = fixedTask.Start, Minute = 17 * 60 };
+        var hourly = new Entry { Title = "整理项目资料", Start = fixedTask.Start, Minute = 16 * 60 + 30 };
         book.Items.Add(hourly);
         var preview = alarm.AddMinutes(-35);
         Draw(preview);
         Edit(fixedTask, true, preview);
         Shot("fixed-small", 800, 560);
-        if (!Nodes<TextBlock>(editorHost).Any(b => b.Text.Contains("18:00") && b.Text.Contains("每天一次")))
+        foreach (var name in new[] { "每天", "提醒时间" })
+        {
+            var button = Nodes<Button>(editorHost).Single(b => AutomationProperties.GetName(b) == name);
+            if (button.TranslatePoint(new Point(button.ActualWidth, 0), editorHost).X > editorHost.ActualWidth - 8)
+                throw new Exception("Cropped control: " + name);
+        }
+        if (!Nodes<TextBlock>(editorHost).Any(b => b.Text.Contains("17:30") && b.Text.Contains("每天一次")) ||
+            !Nodes<TextBlock>(editorHost).Any(b => b.IsVisible && b.Text == "全天") ||
+            Nodes<Button>(editorHost).Any(b => b.IsVisible && AutomationProperties.GetName(b) == "开始时间"))
             throw new Exception("Wrong fixed reminder preview");
         ClickEditor("自定义");
         var minutes = Nodes<TextBox>(editorHost).Single(b => AutomationProperties.GetName(b) == "自定义提醒分钟数");
@@ -742,16 +843,33 @@ partial class Main
         Tick(alarm.AddSeconds(-1));
         Tick(alarm.AddSeconds(2));
         var restored = Notebook.Load(file).Items;
-        if (!restored[0].FixedDaily || restored[0].Last != Entry.Key(alarm) ||
+        if (restored[0].Minute != 1080 || restored[0].AlarmMinute != 1050 ||
+            !restored[0].FixedDaily || restored[0].Last != Entry.Key(alarm) ||
             restored[0].Due(alarm.AddSeconds(15)) != null || restored[1].Last != Entry.Key(alarm) ||
             restored[1].Due(alarm.AddHours(1)) == null || restored[0].Due(alarm.AddHours(1)) != null)
             throw new Exception("Mixed reminders on restart");
         Edit(book.Items[0]);
         ClickEditor("30 分钟");
         ClickEditor("保存任务");
-        if (book.Items[0].FixedDaily || book.Items[0].Due(alarm.AddMinutes(30)) == null)
+        if (book.Items[0].FixedDaily || book.Items[0].Due(alarm.AddMinutes(30)) != null ||
+            book.Items[0].Due(alarm.AddMinutes(60)) != alarm.AddMinutes(60))
             throw new Exception("Switch back to interval");
+        Console.WriteLine("PASS clock buttons, all 24 hours and 60 minutes, independent times through mode changes");
         book.Items.Clear();
+        var completed = restored[0];
+        book.Items.Add(completed);
+        var tomorrow = alarm.AddDays(1);
+        completed.Toggle(tomorrow.Date.AddHours(8));
+        book.Save(file);
+        book.Items = Notebook.Load(file).Items;
+        Tick(tomorrow);
+        if (!book.Items.Single().Finished(tomorrow) || book.Items.Single().Last != Entry.Key(alarm))
+            throw new Exception("Completed task notified after restart");
+        Tick(tomorrow.AddDays(1));
+        if (book.Items.Single().Last != Entry.Key(tomorrow.AddDays(1)))
+            throw new Exception("Early completion suppressed the following day");
+        book.Items.Clear();
+        Console.WriteLine("PASS completed at 08:00, no 17:30 dispatch after restart, dispatch resumes the next day");
         Console.WriteLine("PASS fixed draft, compact editor, preview, restart, mixed daily and interval reminders");
     }
     public static void VisualTest(string path)

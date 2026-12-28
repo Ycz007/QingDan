@@ -195,12 +195,12 @@ partial class Main
         var list = book.Items.Where(t => ForDate(t, now)).ToList();
         var focus = gap == 0 ? now : selected;
         spot = list.Where(t => !IsDone(t, now))
-                   .OrderBy(t => t.Remind ? t.Next(gap == 0 ? now : selected.AddMinutes(t.Minute))
+                   .OrderBy(t => t.Remind ? t.Next(gap == 0 ? now : selected.AddMinutes(t.DisplayMinute()))
                                           : DateTime.MaxValue)
-                   .ThenBy(t => t.Minute)
+                   .ThenBy(t => t.DisplayMinute())
                    .FirstOrDefault();
         if (spot != null && gap != 0)
-            focus = selected.AddMinutes(spot.Minute);
+            focus = selected.AddMinutes(spot.DisplayMinute());
         ticketFace.Children.Clear();
         ticketFace.Background = spot == null ? null : Brushes.Transparent;
         ticketFace.ContextMenu = spot == null ? null : TaskMenu(spot);
@@ -230,8 +230,8 @@ partial class Main
         title.ToolTip = title.Text;
         string detail = spot == null
                             ? selected.ToString("M月d日  ddd", zh)
-                            : (spot.Daily ? "每天 " : "") + spot.Begins(focus).ToString("HH:mm") +
-                                  (spot.FixedDaily ? " 提醒" : " 开始");
+                            : spot.FixedDaily ? "每天 · 全天"
+                            : (spot.Daily ? "每天 " : "") + spot.Begins(focus).ToString("HH:mm") + " 开始";
         Center(At(stack, Txt(detail, 14, muted), 0, 9));
         var foot = At(ticketFace, Stack(), 0, 201);
         bool ring = spot != null && spot.Remind && gap >= 0;

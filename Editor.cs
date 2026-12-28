@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Automation;
@@ -11,6 +12,7 @@ partial class Main
 {
     TextBox draft;
     DatePicker draftDay;
+    Popup clockPopup;
     Entry editing;
     Func<EditorBuffer> readBuffer;
     Func<bool> expandedEditor;
@@ -178,6 +180,213 @@ partial class Main
         return picker;
     }
 
+    static int MinuteOfDay(DateTime at)
+    {
+        return at.Hour * 60 + at.Minute;
+    }
+    static string ClockText(int value)
+    {
+        return (value / 60).ToString("00") + ":" + (value % 60).ToString("00");
+    }
+    sealed class ClockInput
+    {
+        public readonly TextBox Hour, Minute;
+        public ClockInput(Main owner, string name, int value)
+        {
+            Hour = owner.PlainText("", 2, 14, name + "小时");
+            Minute = owner.PlainText("", 2, 14, name + "分钟");
+            Text = ClockText(value);
+        }
+        // The separator lives outside the input fields, including in partial drafts.
+        public string Text
+        {
+            get { return Hour.Text + ":" + Minute.Text; }
+            set
+            {
+                var parts = value.Replace('：', ':').Split(':');
+                Hour.Text = parts[0];
+                Minute.Text = parts.Length > 1 ? parts[1] : "";
+            }
+        }
+        public static int? Part(TextBox box, int limit)
+        {
+            int number;
+            return int.TryParse(box.Text, NumberStyles.None, CultureInfo.InvariantCulture, out number) &&
+                number < limit ? (int?)number : null;
+        }
+        public int? Value
+        {
+            get { return Part(Hour, 24) * 60 + Part(Minute, 60); }
+        }
+        public void FocusPart()
+        {
+            var target = Part(Hour, 24).HasValue && !Part(Minute, 60).HasValue ? Minute : Hour;
+            target.Focus();
+            target.SelectAll();
+        }
+    }
+    Border ClockField(string label, ClockInput field, Func<int> read, Action<int> change, Action submit)
+    {
+        var frame = Box("#FFFCFA", 8);
+        frame.Width = 86;
+        frame.Height = 34;
+        frame.BorderThickness = new Thickness(1);
+        frame.BorderBrush = C("#DDD7D2");
+        var content = Stack(true);
+        frame.Child = content;
+        var digits = At(content, Stack(true), 4);
+        At(digits, field.Hour);
+        var separator = At(digits, Txt(":", 14, ink, true));
+        separator.Width = 6;
+        separator.TextAlignment = TextAlignment.Center;
+        At(digits, field.Minute);
+        var arrow = I("right", muted, 15);
+        arrow.LayoutTransform = new RotateTransform(90);
+        Button button = null;
+        Action open = () => ChooseTime(button, label, read(), value => field.Text = ClockText(value));
+        button = At(content, Btn(arrow, open, "Transparent", 26, 30, label));
+        foreach (var box in new[] { field.Hour, field.Minute })
+        {
+            bool hour = box == field.Hour;
+            box.Width = 24;
+            box.TextAlignment = TextAlignment.Center;
+            InputMethod.SetIsInputMethodEnabled(box, false);
+            box.PreviewTextInput += delegate(object sender, TextCompositionEventArgs e)
+            {
+                e.Handled = !e.Text.All(c => c >= '0' && c <= '9');
+            };
+            DataObject.AddPastingHandler(box, delegate(object sender, DataObjectPastingEventArgs e)
+            {
+                var text = e.DataObject.GetData(DataFormats.UnicodeText) as string;
+                if (String.IsNullOrEmpty(text) || text.Length > 2 || !text.All(c => c >= '0' && c <= '9'))
+                    e.CancelCommand();
+            });
+            box.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+            {
+                if (!box.IsKeyboardFocused)
+                {
+                    box.Focus();
+                    e.Handled = true;
+                }
+            };
+            box.GotKeyboardFocus += delegate
+            {
+                frame.BorderBrush = C(Accent);
+                box.SelectAll();
+            };
+            box.LostKeyboardFocus += delegate
+            {
+                var number = ClockInput.Part(box, hour ? 24 : 60);
+                if (number.HasValue && box.Text.Length == 1)
+                    box.Text = number.Value.ToString("00");
+                frame.BorderBrush = C(field.Value.HasValue ? "#DDD7D2" : red);
+            };
+            box.TextChanged += delegate { change(field.Value ?? read()); };
+            box.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Down)
+                    open();
+                else if (e.Key == Key.Enter)
+                    submit();
+                else if (hour && e.Key == Key.Right && (box.SelectionLength > 0 || box.CaretIndex == box.Text.Length))
+                    field.Minute.Focus();
+                else if (!hour && e.Key == Key.Left && (box.SelectionLength > 0 || box.CaretIndex == 0))
+                    field.Hour.Focus();
+                else
+                    return;
+                e.Handled = true;
+            };
+        }
+        button.Unloaded += delegate
+        {
+            if (clockPopup != null && clockPopup.PlacementTarget == button)
+                clockPopup.IsOpen = false;
+        };
+        return frame;
+    }
+    void ChooseTime(Button anchor, string label, int value, Action<int> change)
+    {
+        if (clockPopup != null)
+            clockPopup.IsOpen = false;
+        var surface = new Grid();
+        var panel = At(surface, Box(white, 16), 12, 6, 12, 14);
+        Shadow(panel, 3, 12, .18);
+        var content = At(surface, Stack(), 24, 16, 24, 26);
+        content.Width = 320;
+        var header = At(content, new Grid(), 4, 0, 4, 9);
+        At(header, Txt(label, 13, muted, true)).HorizontalAlignment = HorizontalAlignment.Left;
+        var tabs = At(header, Stack(true));
+        Center(tabs);
+        At(content, Box("#EEECEB", 0)).Height = 1;
+        var values = At(content, new UniformGrid { Height = 192 }, 0, 8);
+        var popup = new Popup { Child = surface, PlacementTarget = anchor, Placement = PlacementMode.Bottom,
+                                HorizontalOffset = anchor.ActualWidth - 356, StaysOpen = false,
+                                AllowsTransparency = true };
+        clockPopup = popup;
+        popup.Closed += delegate
+        {
+            if (clockPopup == popup)
+                clockPopup = null;
+        };
+        Action<int> commit = result =>
+        {
+            popup.IsOpen = false;
+            change(result);
+            anchor.Focus();
+        };
+        Right(At(header, Btn(Txt("现在", 13, Accent, true), () => commit(MinuteOfDay(DateTime.Now)),
+                             "Transparent", 48, 32, "选取当前时间")));
+        // Keep the hour provisional until the user chooses a minute.
+        int hour = value / 60, minute = value % 60;
+        Action<bool> show = null;
+        show = hours =>
+        {
+            tabs.Children.Clear();
+            values.Children.Clear();
+            At(tabs, Btn(Txt(hour.ToString("00"), 18, hours ? Accent : muted, true), () => show(true),
+                         hours ? ActiveFill : "Transparent", 46, 34, "选择小时"));
+            At(tabs, Txt(":", 16, muted, true), 4, 0, 4);
+            At(tabs, Btn(Txt(minute.ToString("00"), 18, !hours ? Accent : muted, true), () => show(false),
+                         !hours ? ActiveFill : "Transparent", 46, 34, "选择分钟"));
+            values.Columns = hours ? 6 : 10;
+            int current = hours ? hour : minute;
+            for (int i = 0; i < (hours ? 24 : 60); i++)
+            {
+                int number = i;
+                bool selectedValue = i == current, major = !hours && i % 5 == 0;
+                var text = Txt(i.ToString("00"), hours ? 15 : 13,
+                               selectedValue ? white : major ? Accent : ink, selectedValue || major);
+                var cell = At(values, Btn(text, delegate {
+                    if (hours)
+                    {
+                        hour = number;
+                        show(false);
+                    }
+                    else
+                        commit(hour * 60 + number);
+                }, selectedValue ? Accent : major ? ActiveFill : "Transparent", double.NaN, double.NaN),
+                1, 1, 1, 1);
+                AutomationProperties.SetName(cell, text.Text + (hours ? "时" : "分"));
+            }
+            values.UpdateLayout();
+            ((Button)values.Children[current]).Focus();
+        };
+        KeyboardNavigation.SetDirectionalNavigation(values, KeyboardNavigationMode.Contained);
+        KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
+        surface.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                popup.IsOpen = false;
+                anchor.Focus();
+                e.Handled = true;
+            }
+        };
+        show(true);
+        popup.IsOpen = true;
+        ((Button)values.Children[hour]).Focus();
+    }
+
     void Edit(Entry t, bool focus = true, DateTime? previewAt = null, bool resume = false)
     {
         bool fresh = t == null;
@@ -207,13 +416,8 @@ partial class Main
         var picker = DayPicker(fresh ? (page == 0 || page == 2 ? selected : now.Date) : t.Since(),
                                new DateTime(9998, 12, 31));
         draftDay = picker;
-        var time = new TextBox { Text = (fresh ? now : t.Begins(now)).ToString("HH:mm"),
-                                 Height = 34,
-                                 Width = 75,
-                                 MaxLength = 5,
-                                 FontSize = 14,
-                                 Padding = new Thickness(8, 0, 8, 0) };
-        AutomationProperties.SetName(time, "开始时间");
+        int startMinute = fresh ? MinuteOfDay(now) : t.Minute;
+        int alarmMinute = !fresh && t.AlarmMinute >= 0 ? t.AlarmMinute : 17 * 60 + 30;
         bool daily = fresh ? page == 1 : t.Daily, remind = fresh || t.Remind;
         int interval = fresh ? 60 : t.IntervalMinutes;
         // Codes 0–3 are also stored in existing editor drafts.
@@ -252,11 +456,15 @@ partial class Main
         bool slotTime = fresh && page == 1 && group >= 0;
         if (slotTime)
         {
-            time.Text = new[] { "07:00", "09:00", "14:00", "19:00" }[group];
+            startMinute = new[] { 7, 9, 14, 19 }[group] * 60;
             timeChosen = true;
         }
         var initialDay = picker.SelectedDate;
-        var initialTime = time.Text;
+        int initialTime = startMinute, initialAlarm = alarmMinute;
+        var startText = new ClockInput(this, "开始时间", startMinute);
+        var alarmText = new ClockInput(this, "提醒时间", alarmMinute);
+        alarmText.Hour.Foreground = alarmText.Minute.Foreground = C(Accent);
+        alarmText.Hour.FontWeight = alarmText.Minute.FontWeight = FontWeights.Bold;
         int initialMode = mode;
         bool initialDaily = daily;
         if (saved != null)
@@ -266,20 +474,20 @@ partial class Main
             picker.SelectedDate = String.IsNullOrEmpty(saved.Day)
                                       ? (DateTime?)null
                                       : DateTime.ParseExact(saved.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            time.Text = saved.Time;
-            timeChosen = saved.FixedTime;
+            if (saved.FixedTime && saved.Time != null)
+                startText.Text = saved.Time;
+            startMinute = startText.Value ?? startMinute;
+            timeChosen = true;
+            alarmText.Text = saved.AlarmTime ?? (saved.Mode == fixedDailyMode ? startText.Text : alarmText.Text);
+            alarmMinute = alarmText.Value ?? alarmMinute;
             daily = saved.Daily;
             mode = saved.Mode;
             remind = mode != 0;
             minutes.Text = saved.Custom;
         }
-        time.TextChanged += delegate
-        {
-            timeChosen = true;
-        };
+        Func<ClockInput> activeTime = () => mode == fixedDailyMode ? alarmText : startText;
         Action submit = delegate
         {
-            DateTime tm;
             if (String.IsNullOrWhiteSpace(title.Text))
             {
                 title.Focus();
@@ -290,15 +498,12 @@ partial class Main
                 error("请选择开始日期。");
                 return;
             }
-            if (!DateTime.TryParseExact(time.Text.Trim().Replace('：', ':'), new[] { "H:mm", "HH:mm" },
-                                        CultureInfo.InvariantCulture, DateTimeStyles.None, out tm))
+            if (!activeTime().Value.HasValue)
             {
-                error("请用 24 小时制，例如 09:30。");
-                time.Focus();
+                error("小时可填 00–23，分钟可填 00–59。");
+                activeTime().FocusPart();
                 return;
             }
-            if (!timeChosen)
-                tm = DateTime.Now;
             var setting = readInterval();
             if (!setting.HasValue)
             {
@@ -313,7 +518,8 @@ partial class Main
                                     Note = note.Text.Trim(),
                                     Daily = daily,
                                     Remind = remind,
-                                    Minute = tm.Hour * 60 + tm.Minute,
+                                    Minute = timeChosen ? startMinute : MinuteOfDay(DateTime.Now),
+                                    AlarmMinute = alarmMinute,
                                     Start = Entry.Day(picker.SelectedDate.Value) };
             var index = fresh ? book.Items.Count : book.Items.IndexOf(t);
             if (!fresh)
@@ -405,10 +611,17 @@ partial class Main
         var startLabel = At(schedule, Txt("开始", 13, muted, true));
         startLabel.Width = 49;
         picker.Width = 131;
-        time.Width = 66;
-        time.TextAlignment = TextAlignment.Center;
         At(schedule, picker);
-        At(schedule, time, 6);
+        Action previewTime = null;
+        var time = At(schedule, ClockField("开始时间", startText, () => startMinute, value => {
+            startMinute = value;
+            timeChosen = true;
+            warning.Visibility = Visibility.Collapsed;
+            previewTime();
+        }, submit), 6);
+        var allDay = At(schedule, Txt("全天", 14, muted), 6);
+        allDay.Width = 86;
+        allDay.TextAlignment = TextAlignment.Center;
         var recurrence = At(schedule, Box("#F4F3F2", 9), 10);
         recurrence.Padding = new Thickness(3);
         var repeats = Stack(true);
@@ -419,6 +632,11 @@ partial class Main
         segment.Padding = new Thickness(3);
         var choices = Stack(true);
         segment.Child = choices;
+        var alarm = At(intervals, ClockField("提醒时间", alarmText, () => alarmMinute, value => {
+            alarmMinute = value;
+            warning.Visibility = Visibility.Collapsed;
+            previewTime();
+        }, submit), 8);
         var custom = At(intervals, Box("#FCFCFC", 8), 8);
         custom.Width = 90;
         custom.Height = 34;
@@ -452,11 +670,15 @@ partial class Main
         var save = At(actions, Btn(Txt(fresh ? "添加" : "保存", 13, white, true), submit, Accent, 73, 33));
         AutomationProperties.SetName(save, fresh ? "添加任务" : "保存任务");
 
-        Action previewTime = delegate
+        previewTime = delegate
         {
             int? n = readInterval();
-            DateTime tm;
             indicator.Visibility = remind ? Visibility.Visible : Visibility.Collapsed;
+            if (!activeTime().Value.HasValue)
+            {
+                hint.Text = "请检查小时和分钟";
+                return;
+            }
             if (!remind)
             {
                 hint.Text = "不发送提醒";
@@ -467,17 +689,14 @@ partial class Main
                 hint.Text = daily ? "请输入 1–1439 分钟" : "请输入正整数分钟";
                 return;
             }
-            if (!picker.SelectedDate.HasValue ||
-                !DateTime.TryParseExact(time.Text.Trim().Replace('：', ':'), new[] { "H:mm", "HH:mm" },
-                                        CultureInfo.InvariantCulture, DateTimeStyles.None, out tm))
+            if (!picker.SelectedDate.HasValue)
             {
-                hint.Text = "请检查开始时间";
+                hint.Text = "请检查开始日期";
                 return;
             }
             DateTime clock = previewAt ?? DateTime.Now;
-            if (!timeChosen)
-                tm = clock;
-            var test = new Entry { Minute = tm.Hour * 60 + tm.Minute, Daily = daily,
+            var test = new Entry { Minute = timeChosen ? startMinute : MinuteOfDay(clock), Daily = daily,
+                                   AlarmMinute = alarmMinute,
                                    FixedDaily = mode == fixedDailyMode,
                                    Start = Entry.Day(picker.SelectedDate.Value), IntervalMinutes = n.Value };
             if (!fresh)
@@ -512,7 +731,10 @@ partial class Main
         Action showOptions = delegate
         {
             if (!timeChosen)
-                time.Text = DateTime.Now.ToString("HH:mm");
+            {
+                startMinute = MinuteOfDay(DateTime.Now);
+                startText.Text = ClockText(startMinute);
+            }
             timeChosen = true;
             options.Visibility = Visibility.Visible;
             state();
@@ -535,8 +757,7 @@ partial class Main
             {
                 At(tools, Btn(I("calendar", muted, 18), delegate {
                        showOptions();
-                       time.Focus();
-                       time.SelectAll();
+                       startText.FocusPart();
                    }, "Transparent", 33, 34, "开始日期和时间"));
                 At(tools, Btn(I("repeat", daily ? Accent : muted, 18), delegate {
                        daily = !daily;
@@ -560,7 +781,7 @@ partial class Main
             for (int i = 0; i < 2; i++)
             {
                 bool every = i == 1;
-                At(repeats, Option(every ? "每天" : "单次", daily == every, 63, delegate {
+                At(repeats, Option(every ? "每天" : "单次", daily == every, 58, delegate {
                        daily = every;
                        if (!daily && mode == fixedDailyMode)
                        {
@@ -570,11 +791,12 @@ partial class Main
                        state();
                    }));
             }
-            startLabel.Text = mode == fixedDailyMode ? "时间" : "开始";
-            time.ToolTip = mode == fixedDailyMode ? "每天在这个时间提醒一次" : "开始时间";
-            time.Foreground = C(mode == fixedDailyMode ? Accent : ink);
+            bool fixedMode = mode == fixedDailyMode;
+            startLabel.Text = fixedMode ? "日期" : "开始";
+            time.Visibility = fixedMode ? Visibility.Collapsed : Visibility.Visible;
+            alarm.Visibility = allDay.Visibility = fixedMode ? Visibility.Visible : Visibility.Collapsed;
             string[] modes = { "关闭", "30 分钟", "1 小时", "自定义", "每天定点" };
-            int[] widths = mode == 3 ? new[] { 40, 52, 46, 52, 64 } : new[] { 46, 64, 59, 62, 76 };
+            int[] widths = mode == 3 || fixedMode ? new[] { 40, 52, 46, 52, 64 } : new[] { 46, 64, 59, 62, 76 };
             for (int i = 0; i < modes.Length; i++)
             {
                 int choice = i;
@@ -582,16 +804,10 @@ partial class Main
                        mode = choice;
                        remind = choice != 0;
                        if (mode == fixedDailyMode)
-                       {
                            daily = true;
-                           timeChosen = true;
-                       }
                        state();
                        if (mode == fixedDailyMode)
-                       {
-                           time.Focus();
-                           time.SelectAll();
-                       }
+                           alarmText.FocusPart();
                        else if (mode == 3)
                        {
                            minutes.Focus();
@@ -610,20 +826,7 @@ partial class Main
                 submit();
             }
         };
-        time.KeyDown += delegate(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Enter)
-            {
-                e.Handled = true;
-                submit();
-            }
-        };
         minutes.TextChanged += delegate
-        {
-            warning.Visibility = Visibility.Collapsed;
-            previewTime();
-        };
-        time.TextChanged += delegate
         {
             warning.Visibility = Visibility.Collapsed;
             previewTime();
@@ -642,7 +845,8 @@ partial class Main
         readBuffer = delegate
         {
             bool dirty = title.Text != (fresh ? "" : t.Title) || note.Text != (fresh ? "" : t.Note) ||
-                         picker.SelectedDate != initialDay || time.Text != initialTime || daily != initialDaily ||
+                         picker.SelectedDate != initialDay || startText.Text != ClockText(initialTime) || daily != initialDaily ||
+                         alarmText.Text != ClockText(initialAlarm) ||
                          mode != initialMode || (mode == 3 && minutes.Text != interval.ToString());
             if (!dirty && saved == null)
                 return null;
@@ -650,7 +854,8 @@ partial class Main
                                       Note = note.Text,
                                       Day =
                                           picker.SelectedDate.HasValue ? Entry.Day(picker.SelectedDate.Value) : "",
-                                      Time = time.Text,
+                                      Time = startText.Text,
+                                      AlarmTime = alarmText.Text,
                                       FixedTime = timeChosen,
                                       Daily = daily,
                                       Mode = mode,

@@ -213,12 +213,11 @@ partial class Main
         deskDate.Text = now.ToString("M月d日  ddd", zh);
         deskItems.Children.Clear();
         var tasks = book.Items.Where(t => t.Today(now)).OrderBy(t => t.Finished(now))
-            .ThenBy(t => t.Begins(now)).ToList();
+            .ThenBy(t => t.ScheduleTime(now)).ToList();
         int count = tasks.Count(t => !t.Finished(now));
         foreach (var t in tasks)
         {
-            var start = t.Begins(now);
-            DeskRow(t.Title, start.ToString("HH:mm"), t.Finished(now), muted, () => Toggle(t));
+            DeskRow(t.Title, t.FixedDaily ? "全天" : ClockText(t.Minute), t.Finished(now), muted, () => Toggle(t));
         }
         if (tasks.Count == 0)
             At(deskItems, Txt("今天没有待办", 13, muted), 9, 12, 0, 10);
